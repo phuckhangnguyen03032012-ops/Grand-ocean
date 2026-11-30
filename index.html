@@ -1793,7 +1793,7 @@ const GO_SECURITY_SAVE_V3 = (() => {
             safe.fishingPhase = ['waiting','catch'].includes(data.fishingPhase) ? data.fishingPhase : '';
             safe.fishingCastId = typeof data.fishingCastId === 'string' && data.fishingCastId.startsWith(senderId + ':') ? data.fishingCastId.slice(0,120) : '';
             safe.fishingFishKind = ['kiet_lac','chuot_beo'].includes(data.fishingFishKind) ? data.fishingFishKind : 'kiet_lac';
-            safe.fishingCastLength = clampNumber(data.fishingCastLength,0,450) || 0;
+            safe.fishingCastLength = clampNumber(data.fishingCastLength,0,900) || 0;
             safe.fishingFishHp = clampNumber(data.fishingFishHp,0,2000) || 0;
             safe.fishingFishMaxHp = clampNumber(data.fishingFishMaxHp,0,2000) || 0;
             safe.fishingShieldHp = clampNumber(data.fishingShieldHp,0,200) || 0;
@@ -1805,6 +1805,9 @@ const GO_SECURITY_SAVE_V3 = (() => {
             safe.fishingRodZStartedAt = clampNumber(data.fishingRodZStartedAt,now-3000,now+1000) || 0;
             safe.fishingRodXStartedAt = clampNumber(data.fishingRodXStartedAt,now-5000,now+1000) || 0;
             safe.fishingRodTinCStartedAt = clampNumber(data.fishingRodTinCStartedAt,now-6000,now+1000) || 0;
+            safe.fishingRodChuotCStartedAt = clampNumber(data.fishingRodChuotCStartedAt,now-7500,now+1000) || 0;
+            safe.fishingRodChuotCFacingFrom = clampNumber(data.fishingRodChuotCFacingFrom,-1000,1000);
+            safe.fishingRodChuotCFacingTo = clampNumber(data.fishingRodChuotCFacingTo,-1000,1000);
             safe.fishingDuelLossStartedAt = clampNumber(data.fishingDuelLossStartedAt,now-3000,now+1000) || 0;
             safe.fishingDuelLossUntil = clampNumber(data.fishingDuelLossUntil,now-1000,now+3000) || 0;
             safe.isDrivingBoat = !!data.isDrivingBoat;
@@ -2107,6 +2110,10 @@ class Game {
             selectedMelee: 'combat', // 'combat' | 'electric' | 'fishman' | 'lambeo' | 'tin'
             selectedSword: null,     // null | 'fireant' | 'mythic' | 'summon'
             fishingRodEquipped: false,
+            fishingRodChuotCStartedAt: 0,
+            fishingRodChuotCFacingFrom: null,
+            fishingRodChuotCFacingTo: null,
+            fishingRodChuotCFlightHeight: 0,
             equippedFruit: null,
             // Trạng thái đang trang bị để dùng kỹ năng.
             isEquipped: false, equipFireAnt: false, equipMythic: false, equipElectric: false, equipFishman: false, equipSummonStaff: false, equipLamBeo: false, equipTin: false, equipFireFruit: false,
@@ -2179,7 +2186,11 @@ class Game {
         this.fishingRodXState = null;
         // Chiêu C bí mật của Tin12345khang khi cá đã cắn câu.
         this.fishingRodTinCState = null;
+        // Chiêu C cần câu độc quyền của nhân vật Chuột Béo.
+        this.fishingRodChuotCState = null;
         this.fishingRodTinCBaguaGroup = null;
+        // Hai phân thân Tin12345khang dùng riêng cho cú giáng Bát Quái C.
+        this.fishingRodTinCShadowRigs = null;
         this.cityMysteryBlackoutDome = null;
         this.fishmanBeam = null;
         this.summonTargeting = false;
@@ -2705,15 +2716,29 @@ class Game {
         const nameInput = document.getElementById('name-input');
         const playButton = document.getElementById('btn-play');
         if (!panel) return;
+        const openedInGame = !!this.isRunning;
         let savedSkin = this.p.specialCharacter || 'default';
-        try {
-            const saved = GO_SECURITY_SAVE_V3.getBestLocalPayload();
-            if (saved && typeof saved.specialCharacter === 'string') savedSkin = saved.specialCharacter;
-        } catch (error) { /* Bỏ qua save hỏng, dùng nhân vật mặc định. */ }
+        // Trong game phải ưu tiên nhân vật đang dùng, không lấy ngoại hình cũ từ bản save.
+        if (!openedInGame) {
+            try {
+                const saved = GO_SECURITY_SAVE_V3.getBestLocalPayload();
+                if (saved && typeof saved.specialCharacter === 'string') savedSkin = saved.specialCharacter;
+            } catch (error) { /* Bỏ qua save hỏng, dùng nhân vật mặc định. */ }
+        }
         this._characterSelectionChanged = false;
+        this._characterSelectFromSettings = openedInGame;
+        this._characterSelectOriginalParent = panel.parentElement;
         this.pendingCharacter = ['default','long','huy','lam','chuot','kiet','tin12345khang','gia_beo'].includes(savedSkin) ? savedSkin : 'default';
         if (nameInput) nameInput.style.display = 'none';
         if (playButton) playButton.style.display = 'none';
+        const confirmButton = document.getElementById('character-select-confirm');
+        if (confirmButton) confirmButton.textContent = openedInGame ? 'ÁP DỤNG NHÂN VẬT' : 'XÁC ĐỊNH – VÀO GAME';
+        if (openedInGame) {
+            // Đưa bảng ra khỏi start-screen đang ẩn để hiển thị trực tiếp trên thế giới game.
+            document.body.appendChild(panel);
+            panel.style.position = 'fixed';
+            panel.style.zIndex = '30000';
+        }
         panel.style.display = 'flex';
         this.refreshCharacterSelectUI();
     }
@@ -2722,9 +2747,23 @@ class Game {
         const panel = document.getElementById('character-select-panel');
         const nameInput = document.getElementById('name-input');
         const playButton = document.getElementById('btn-play');
-        if (panel) panel.style.display = 'none';
-        if (nameInput) nameInput.style.display = '';
-        if (playButton) playButton.style.display = '';
+        const openedInGame = !!this._characterSelectFromSettings;
+        if (panel) {
+            panel.style.display = 'none';
+            if (openedInGame && this._characterSelectOriginalParent) {
+                this._characterSelectOriginalParent.appendChild(panel);
+                panel.style.position = '';
+                panel.style.zIndex = '';
+            }
+        }
+        if (!openedInGame) {
+            if (nameInput) nameInput.style.display = '';
+            if (playButton) playButton.style.display = '';
+        }
+        this._characterSelectFromSettings = false;
+        this._characterSelectOriginalParent = null;
+        const confirmButton = document.getElementById('character-select-confirm');
+        if (confirmButton) confirmButton.textContent = 'XÁC ĐỊNH – VÀO GAME';
     }
 
     selectStartCharacter(characterId) {
@@ -2773,6 +2812,33 @@ class Game {
     }
 
     async confirmCharacterSelect() {
+        if (this._characterSelectFromSettings && this.isRunning) {
+            const allowed = ['default','long','huy','lam','chuot','kiet','tin12345khang','gia_beo'];
+            const selectedCharacter = allowed.includes(this.pendingCharacter) ? this.pendingCharacter : 'default';
+            const zActive = this.p.fishingRodZStartedAt && Date.now() - this.p.fishingRodZStartedAt < 1650;
+            if (this.fishingRodTinCState || this.fishingRodChuotCState || this.fishingRodXState || zActive) {
+                this.showMsg('⏳ Hãy đợi hoạt ảnh chiêu cần câu kết thúc rồi đổi nhân vật!');
+                return;
+            }
+            this.p.specialCharacter = selectedCharacter;
+            if (this.pRig && this.pRig.root && this.pRig.root.parent) this.pRig.root.parent.remove(this.pRig.root);
+            const baseRace = RACES.find(r => r.id === (this.p.race || 'human')) || RACES[0];
+            this.pRig = this.createCharacterRig(baseRace.color, this.p.name, this.p.race || 'human', selectedCharacter);
+            this.pRig.root.position.set(this.p.x, (this.p.buildingHeight || 0) + (this.p.inFishmanShip ? FISHMAN_SHIP.floorY : 0), this.p.y);
+            this.pRig.root.rotation.y = Number(this.p.facing) || 0;
+            if (this.pRig.fishingRodGroup) this.pRig.fishingRodGroup.visible = !!this.p.fishingRodEquipped;
+            if (this.pRig.summonStaffGroup) this.pRig.summonStaffGroup.visible = !!this.p.equipSummonStaff;
+            this.scene.add(this.pRig.root);
+            if (this.pRig.label) this.pRig.label.updateLabel((this.p.pvp ? '⚔️ ' : '') + this.p.name);
+            this._characterSelectionChanged = false;
+            this.closeCharacterSelect();
+            this.saveGame();
+            this.syncMove(true);
+            this.updateRoomUI();
+            const names = {default:'Nhân vật mặc định',long:'Long Bá Khí',huy:'Huy Huy Robot',lam:'Lâm Béo',chuot:'Chuột Béo',kiet:'Kiệt Lặc',tin12345khang:'Tin12345khang',gia_beo:'Gia Béo'};
+            this.showMsg('🧍 Đã đổi nhân vật thành ' + names[selectedCharacter] + '!');
+            return;
+        }
         if (this.isRunning || this._goStartPending) return;
         this._goStartPending = true;
         try { await GO_SECURITY_SAVE_V3.recoverBeforeStart(); }
@@ -4352,6 +4418,9 @@ class Game {
             fishingRodZStartedAt: this.p.fishingRodZStartedAt || 0,
             fishingRodXStartedAt: this.p.fishingRodXStartedAt || 0,
             fishingRodTinCStartedAt: this.p.fishingRodTinCStartedAt || 0,
+            fishingRodChuotCStartedAt: this.p.fishingRodChuotCStartedAt || 0,
+            fishingRodChuotCFacingFrom: Number.isFinite(this.p.fishingRodChuotCFacingFrom) ? this.p.fishingRodChuotCFacingFrom : null,
+            fishingRodChuotCFacingTo: Number.isFinite(this.p.fishingRodChuotCFacingTo) ? this.p.fishingRodChuotCFacingTo : null,
             fishingDuelLossStartedAt: this.fishingDuelLossStartedAt || 0,
             fishingDuelLossUntil: this.fishingDuelLossUntil || 0,
             isDrivingBoat: !!this.p.isDrivingBoat,
@@ -5536,6 +5605,7 @@ class Game {
                         <button class="settings-action-btn" id="settings-shiftlock-btn" onclick="G.toggleShiftLock()">🎯 SHIFT LOCK: TẮT</button>
                         <button class="settings-action-btn" id="settings-connect-btn" onclick="G.toggleMP()">🔗 KẾT NỐI (MP)</button>
                     </div>
+                    <button class="settings-action-btn" id="settings-character-btn" style="width:100%;margin-top:7px;" onclick="G.openCharacterSelect()">🧍 CHỌN NHÂN VẬT</button>
                 </div>
                 <div class="settings-card">
                     <div style="font-size:12px;font-weight:1000;color:var(--gold);">🚀 TỐI ƯU HIỆU NĂNG</div>
@@ -6173,7 +6243,7 @@ class Game {
 
         document.getElementById('skill-z-btn').style.display = (isAnyEquipped || fireFruitActive) ? 'flex' : 'none'; 
         document.getElementById('skill-x-btn').style.display = (this.p.fishingRodEquipped || this.p.equipFireAnt || this.p.equipMythic || this.p.equipElectric || this.p.equipFishman || this.p.equipSummonStaff || this.p.equipLamBeo || this.p.equipTin || fireFruitActive) ? 'flex' : 'none'; 
-        document.getElementById('skill-c-btn').style.display = (this.p.equipMythic || fireFruitActive || (this.p.fishingRodEquipped && this.p.specialCharacter === 'tin12345khang')) ? 'flex' : 'none';
+        document.getElementById('skill-c-btn').style.display = (this.p.equipMythic || fireFruitActive || (this.p.fishingRodEquipped && ['tin12345khang','chuot'].includes(this.p.specialCharacter))) ? 'flex' : 'none';
         const btnFruitF = document.getElementById('skill-f-btn');
         if (btnFruitF) {
             btnFruitF.style.display = fireFruitActive ? 'flex' : 'none';
@@ -7488,6 +7558,15 @@ class Game {
             this.performFishingRodTinC();
             return;
         }
+        if (this.p.fishingRodEquipped && this.p.specialCharacter === 'chuot') {
+            if (!this.fishingState || this.fishingState.phase !== 'catch') {
+                this.showMsg('🐭 Cần C đặc biệt của Chuột Béo chỉ dùng được khi cá đã cắn câu!');
+                return;
+            }
+            this.publishSkillCast('C');
+            this.performFishingRodChuotC();
+            return;
+        }
         if (this.p.equipFireFruit) {
             this.publishSkillCast('C');
             this.useFireFruitC();
@@ -8052,14 +8131,17 @@ class Game {
             this.showMsg('⚓ Thuyền đang ở vùng không thể đi lại. Hãy đưa thuyền về trước một bến gỗ!');
             return;
         }
-        // Đưa nhân vật lên đúng vị trí ghế lái khi người chơi nhấn nút NGỒI THUYỀN.
+        // Đặt nhân vật lên ghế trước; tọa độ boatX/boatY luôn là tâm thân thuyền.
+        // Mũi thuyền hướng +Z khi neo, ghế lái nằm ở nửa trước.
+        const driverSeatOffset = 27;
+        this.p.facing = 0;
         this.p.x = parkedBoat.x;
-        this.p.y = parkedBoat.z;
+        this.p.y = parkedBoat.z + driverSeatOffset;
         this.p.selectedBoatType = boatType;
         this.p.isDrivingBoat = true;
         this.p.drivingBoatType = boatType;
-        this.p.boatX = this.p.x;
-        this.p.boatY = this.p.y;
+        this.p.boatX = parkedBoat.x;
+        this.p.boatY = parkedBoat.z;
         this.p.seaDepth = 0;
         this.p.isDiving = false;
         this.p.isAtSea = true;
@@ -8074,8 +8156,10 @@ class Game {
     stopPlayerBoat(showMessage = false) {
         const wasDriving = !!this.p.isDrivingBoat;
         if (wasDriving) {
-            this.p.boatX = Number(this.p.x) || 0;
-            this.p.boatY = Number(this.p.y) || 0;
+            const angle = Number(this.p.facing) || 0;
+            const seatOffset = 27;
+            this.p.boatX = (Number(this.p.x) || 0) - Math.sin(angle) * seatOffset;
+            this.p.boatY = (Number(this.p.y) || 0) - Math.cos(angle) * seatOffset;
         }
         this.p.isDrivingBoat = false;
         this.p.drivingBoatType = null;
@@ -8098,8 +8182,10 @@ class Game {
         if (this.isPlayerAtSea(nextX, this.p.y)) this.p.x = nextX;
         const nextZ = this.p.y + dz;
         if (this.isPlayerAtSea(this.p.x, nextZ)) this.p.y = nextZ;
-        this.p.boatX = this.p.x;
-        this.p.boatY = this.p.y;
+        const seatOffset = 27;
+        const angle = Number(this.p.facing) || 0;
+        this.p.boatX = this.p.x - Math.sin(angle) * seatOffset;
+        this.p.boatY = this.p.y - Math.cos(angle) * seatOffset;
         if (this.p.drivingBoatType === 'motor' && Math.hypot(this.p.x - previousX, this.p.y - previousZ) > 0.05) {
             this.playerBoatLastThrustAt = Date.now();
         }
@@ -8125,38 +8211,38 @@ class Game {
             const hullMat = new THREE.MeshLambertMaterial({ color:0x684326 });
             const deckMat = new THREE.MeshLambertMaterial({ color:0xb27a43 });
             const trimMat = new THREE.MeshLambertMaterial({ color:0x382319 });
-            const hull = new THREE.Mesh(new THREE.BoxGeometry(48, 9, 102), hullMat);
+            // Thân thuyền được nới rộng và kéo dài nhẹ để hai người có chỗ ngồi rõ ràng.
+            const hull = new THREE.Mesh(new THREE.BoxGeometry(58, 11, 122), hullMat);
             hull.position.y = -3;
             boat.add(hull);
-            const deck = new THREE.Mesh(new THREE.BoxGeometry(42, 4, 88), deckMat);
+            const deck = new THREE.Mesh(new THREE.BoxGeometry(52, 5, 108), deckMat);
             deck.position.y = 4;
             boat.add(deck);
-            // Hai ghế xếp dọc thân thuyền: một ghế phía trước, một ghế phía sau.
-            // Mặt sàn hiện tại đã đủ dài để đặt cả hai ghế nên không cần kéo dài thân thuyền.
+            // Ghế trước dành cho người lái; ghế sau dành cho hành khách.
             const seatMat = new THREE.MeshLambertMaterial({ color:0x4b3020 });
             const seatBackMat = new THREE.MeshLambertMaterial({ color:0x765033 });
-            [20,-20].forEach((seatZ) => {
+            [-27, 27].forEach((seatZ) => {
                 const seat = new THREE.Group();
-                const cushion = new THREE.Mesh(new THREE.BoxGeometry(13,3,13), seatMat);
-                cushion.position.y = 8;
+                const cushion = new THREE.Mesh(new THREE.BoxGeometry(18,4,18), seatMat);
+                cushion.position.y = 9;
                 seat.add(cushion);
-                const back = new THREE.Mesh(new THREE.BoxGeometry(13,13,3), seatBackMat);
-                back.position.set(0,14,-5);
+                const back = new THREE.Mesh(new THREE.BoxGeometry(18,17,4), seatBackMat);
+                back.position.set(0,17,-7);
                 seat.add(back);
-                const foot = new THREE.Mesh(new THREE.BoxGeometry(8,4,8), trimMat);
+                const foot = new THREE.Mesh(new THREE.BoxGeometry(12,4,12), trimMat);
                 foot.position.set(0,5,1);
                 seat.add(foot);
                 seat.position.set(0,0,seatZ);
                 boat.add(seat);
             });
-            [-21,21].forEach(x => {
-                const rail = new THREE.Mesh(new THREE.BoxGeometry(4,8,82), trimMat);
+            [-26,26].forEach(x => {
+                const rail = new THREE.Mesh(new THREE.BoxGeometry(4,9,100), trimMat);
                 rail.position.set(x,8,0);
                 boat.add(rail);
             });
-            const bow = new THREE.Mesh(new THREE.ConeGeometry(22,28,4), hullMat);
+            const bow = new THREE.Mesh(new THREE.ConeGeometry(27,32,4), hullMat);
             bow.rotation.x = Math.PI / 2;
-            bow.position.set(0,-2,57);
+            bow.position.set(0,-2,68);
             boat.add(bow);
             if (type === 'sail') {
                 const mast = new THREE.Mesh(new THREE.CylinderGeometry(1.6,2.2,78,8), trimMat);
@@ -8228,8 +8314,13 @@ class Game {
         this.playerBoatRig.visible = !this.p.isDead && (this.p.isDrivingBoat || shouldShowParkedBoat);
         if (this.playerBoatRig.visible) {
             if (this.p.isDrivingBoat) {
-                this.playerBoatRig.position.set(this.p.x, -8, this.p.y);
-                this.playerBoatRig.rotation.y = Number(this.p.facing) || 0;
+                // Người lái đứng/ngồi tại ghế trước; thân thuyền nằm lùi phía sau ghế.
+                const angle = Number(this.p.facing) || 0;
+                const seatOffset = 27;
+                const boatCenterX = this.p.x - Math.sin(angle) * seatOffset;
+                const boatCenterZ = this.p.y - Math.cos(angle) * seatOffset;
+                this.playerBoatRig.position.set(boatCenterX, -8, boatCenterZ);
+                this.playerBoatRig.rotation.y = angle;
             } else {
                 this.playerBoatRig.position.set(parkedPosition.x, -8, parkedPosition.z);
                 // Thuyền neo hướng mũi ra phía biển, trùng hướng của bến gỗ (+Z).
@@ -8269,9 +8360,12 @@ class Game {
             const dx = Math.sin(angle), dz = Math.cos(angle);
             return {
                 mode: 'underwater',
-                distance: 135,
-                x: this.p.x + dx * 135,
-                z: this.p.y + dz * 135,
+                distance: 337.5,
+                waterStartDistance: 0,
+                // Toàn bộ đoạn dây từ người câu đến lưỡi câu đều nằm dưới nước.
+                underwaterLineLength: 337.5,
+                x: this.p.x + dx * 337.5,
+                z: this.p.y + dz * 337.5,
                 originX: this.p.x,
                 originZ: this.p.y
             };
@@ -8282,7 +8376,7 @@ class Game {
         const angle = Number(this.p.facing) || 0;
         const dx = Math.sin(angle), dz = Math.cos(angle);
         let firstWater = 0;
-        for (let distance = 24; distance <= 360; distance += 12) {
+        for (let distance = 24; distance <= 900; distance += 12) {
             const x = this.p.x + dx * distance;
             const z = this.p.y + dz * distance;
             if (this.isPlayerAtSea(x, z)) {
@@ -8294,14 +8388,17 @@ class Game {
 
         // Điểm cuối dây nằm sâu hơn mép bờ một đoạn, nhưng vẫn phải ở trong vùng nước.
         let lastWater = firstWater;
-        for (let distance = firstWater + 12; distance <= firstWater + 108; distance += 12) {
+        for (let distance = firstWater + 12; distance <= firstWater + 270; distance += 12) {
             if (!this.isPlayerAtSea(this.p.x + dx * distance, this.p.y + dz * distance)) break;
             lastWater = distance;
         }
-        const castDistance = Math.max(firstWater, Math.min(lastWater, firstWater + 84));
+        const castDistance = Math.max(firstWater, Math.min(lastWater, firstWater + 210));
         return {
             mode: 'shore',
             distance: castDistance,
+            waterStartDistance: firstWater,
+            // Chỉ phần dây từ mép nước đến lưỡi câu được phép dùng làm giới hạn kéo cá.
+            underwaterLineLength: Math.max(0, castDistance - firstWater),
             x: this.p.x + dx * castDistance,
             z: this.p.y + dz * castDistance,
             originX: this.p.x,
@@ -8491,6 +8588,8 @@ class Game {
                 state.nextDiveAt = now + 10000;
                 this.showMsg('💥 ĐÃ PHÁ VỠ MÁU ẢO! Cá Chuột Béo trồi lên mặt nước; sau 10 giây trên mặt nước nó mới có thể lặn tiếp.');
             }
+            // Chỉ kéo khi đòn đánh thực sự trừ được máu ảo của cá.
+            if (applied > 0) this.pullFishingFishTowardPlayer(18, 240, state);
             return applied;
         }
         if (remaining > 0 && state.hp > 0) {
@@ -8498,6 +8597,9 @@ class Game {
             state.hp = Math.max(0,state.hp-hit);
             applied += hit;
         }
+        // Mỗi lần cá mất HP thật, kéo cá lùi về phía người câu một đoạn nhỏ.
+        // Chiêu gây sát thương liên tục sẽ gọi lại đoạn này ở từng nhịp trúng đòn.
+        if (applied > 0) this.pullFishingFishTowardPlayer(18, 240, state);
         return applied;
     }
 
@@ -8655,12 +8757,14 @@ class Game {
         }
         if (this.fishingReadyTimer) clearTimeout(this.fishingReadyTimer);
         const castAt = Date.now();
-        this.p.fishingCastLength = Math.max(36,Math.min(360,Number(castTarget.distance)||135));
+        this.p.fishingCastLength = Math.max(90,Math.min(900,Number(castTarget.distance)||337.5));
         this.fishingState = {
             castId:String(this.p.id||'local')+':'+castAt+':'+Math.floor(Math.random()*1000000),
             phase:'waiting', readyAt:castAt+5000, hp:0, maxHp:0,
             shieldHp:0, shieldMaxHp:0, fishKind:'kiet_lac', shoreCast:castTarget.mode==='shore',
-            targetX:castTarget.x,targetZ:castTarget.z,originX:castTarget.originX,originZ:castTarget.originZ
+            targetX:castTarget.x,targetZ:castTarget.z,originX:castTarget.originX,originZ:castTarget.originZ,
+            waterStartDistance:Math.max(0,Number(castTarget.waterStartDistance)||0),
+            underwaterLineLength:Math.max(0,Number(castTarget.underwaterLineLength)||0)
         };
         this.p.isMoving = false;
         this.updateFishingUI();
@@ -8735,6 +8839,12 @@ class Game {
                 ? 0.92 + ((state.maxHp-1000)/1000)*0.62
                 : 0.72 + ((state.maxHp-100)/900)*1.48;
             state.swimDistance = 0;
+            state.swimLastUpdateAt = Date.now();
+            state.skillPullOffset = 0;
+            state.skillPullFromOffset = 0;
+            state.skillPullToOffset = 0;
+            state.skillPullStartedAt = 0;
+            state.lastSkillPullAt = 0;
             this.createFishingFishVisual(state);
             if (state.fishKind === 'chuot_beo') {
                 this.showMsg('🐭 CÁ CHUỘT BÉO ĐÃ CẮN CÂU! Tỉ lệ xuất hiện 30% · HP '+state.maxHp+'. Cá ở trên mặt nước 10 giây rồi mới lặn; sau mỗi lần trồi lên 10 giây mới lặn tiếp.');
@@ -8902,6 +9012,40 @@ class Game {
         for(const id of Object.keys(this.remoteFishingFishRigs))if(!this.others[id])this.removeRemoteFishingFishVisual(id);
     }
 
+    // Kéo cá theo từng lần thực sự gây sát thương, nhưng giới hạn tốc độ kéo
+    // thấp hơn tốc độ bơi để cá không bị ghim đứng yên khi trúng chiêu liên tục.
+    // Giới hạn vị trí kéo về là đầu đoạn dây đang nằm dưới nước.
+    pullFishingFishTowardPlayer(amount = 18, duration = 240, stateOverride = null) {
+        const state = stateOverride || this.fishingState;
+        if (!state || state !== this.fishingState || state.phase !== 'catch') return false;
+        const now = Date.now();
+        const underwaterLimit = Math.max(0, Number(state.underwaterLineLength) || 0);
+        const minimumSwimDistance = -underwaterLimit;
+        const lastPullAt = Number(state.lastSkillPullAt) || 0;
+        // Lần đầu cho một cú kéo đầy; các lần liên tục được giới hạn theo thời gian
+        // để vận tốc kéo không thể vượt quá 24 đơn vị/giây (cá bơi 47,5 đơn vị/giây).
+        const elapsedSincePull = lastPullAt
+            ? Math.max(0, Math.min(0.75, (now - lastPullAt) / 1000))
+            : 0.75;
+        state.lastSkillPullAt = now;
+        const requestedPull = Math.max(0, Number(amount) || 0);
+        const rateLimitedPull = Math.min(requestedPull, 24 * elapsedSincePull);
+        const currentDistance = Number(state.swimDistance) || 0;
+        const availablePull = Math.max(0, currentDistance - minimumSwimDistance);
+        const acceptedPull = Math.min(rateLimitedPull, availablePull);
+        if (acceptedPull <= 0) return false;
+
+        // Dịch vị trí bơi hiện tại lùi một chút; updateFishingFishVisual vẫn cộng
+        // quãng bơi theo thời gian ở mọi frame nên cá luôn tiếp tục bơi ra xa.
+        state.swimDistance = Math.max(minimumSwimDistance, currentDistance - acceptedPull);
+        state.skillPullOffset = 0;
+        state.skillPullFromOffset = 0;
+        state.skillPullToOffset = 0;
+        state.skillPullStartedAt = 0;
+        this.syncMove(true);
+        return true;
+    }
+
     updateFishingFishVisual(now=Date.now()) {
         const rig=this.fishingFishRig;
         if(!rig||!rig.root)return null;
@@ -8943,13 +9087,24 @@ class Game {
                 }else{
                     y=1.8+Math.sin(now*.006+state.maxHp)*1.8;
                 }
-                state.swimDistance=Math.min(90,elapsed*5);
             }else{
-                state.swimDistance=Math.min(260,elapsed*19);
                 y=1.8+Math.sin(now*.006+state.maxHp)*1.8;
             }
-            const x=state.startFishX+state.swimDirX*state.swimDistance;
-            const z=state.startFishZ+state.swimDirZ*state.swimDistance;
+            // Cả Cá Chuột Béo và Cá Kiệt Lặc đều bơi cùng tốc độ 47,5.
+            // Cập nhật theo thời gian từng khung hình, không khóa cá ở vị trí gần người câu
+            // sau nhiều nhịp sát thương liên tiếp.
+            const lastSwimUpdateAt = Number(state.swimLastUpdateAt) || now;
+            const swimDelta = Math.max(0, Math.min(0.25, (now - lastSwimUpdateAt) / 1000));
+            state.swimDistance = Math.min(650, Math.max(-Math.max(0, Number(state.underwaterLineLength) || 0),
+                (Number(state.swimDistance) || 0) + swimDelta * 47.5));
+            state.swimLastUpdateAt = now;
+
+            const minimumSwimDistance = -Math.max(0, Number(state.underwaterLineLength) || 0);
+            // Chỉ chặn cá ở đầu đoạn dây chìm dưới nước; sau khi chạm giới hạn,
+            // quãng bơi vẫn tăng lại ngay ở frame tiếp theo thay vì bị khóa tại đó.
+            const effectiveSwimDistance = Math.max(minimumSwimDistance, state.swimDistance);
+            const x=state.startFishX+state.swimDirX*effectiveSwimDistance;
+            const z=state.startFishZ+state.swimDirZ*effectiveSwimDistance;
             rig.root.position.set(x,y,z);
             rig.root.rotation.y=Math.atan2(state.swimDirX,state.swimDirZ);
             rig.root.rotation.z=Math.sin(now*.004)*.045;
@@ -9327,8 +9482,166 @@ class Game {
         this.createFishingRodTinCBagua();
         this.createParticles(this.p.x, this.p.y, '#8beaff', 32, 12);
         this.applyShake(8);
-        this.showMsg('☯ BÁT QUÁI CẦN C! Xoay 5 giây, sau đó giáng Bát Quái xuống đất gây 200 sát thương!');
+        this.showMsg('☯ BÁT QUÁI CẦN C! Xoay 5 giây, sau đó nhân vật và 2 phân thân cùng giáng xuống, mỗi cú gây 200 sát thương!');
         return true;
+    }
+
+    // Tạo sẵn hai phân thân bán trong suốt. Chúng chỉ là hiệu ứng hình ảnh,
+    // không có collider và không tham gia va chạm nên không thể đẩy/chạm người chơi.
+    ensureFishingRodTinCShadowRigs() {
+        if (this.fishingRodTinCShadowRigs && this.fishingRodTinCShadowRigs.length === 2) return;
+        this.fishingRodTinCShadowRigs = [-1, 1].map((side, index) => {
+            const rig = this.createCharacterRig('#34495e', 'Tin12345khang', 'human', 'tin12345khang');
+            rig.root.name = 'tin-fishing-c-shadow-' + (index + 1);
+            rig.root.visible = false;
+            rig.root.scale.setScalar(0.94);
+            if (rig.label) rig.label.visible = false;
+            if (rig.fishingLine) rig.fishingLine.visible = false;
+            if (rig.effectRing) rig.effectRing.visible = false;
+            // Mỗi phân thân có vật liệu riêng để thay đổi độ mờ mà không làm mờ người chơi.
+            rig.root.traverse(node => {
+                if (!node.isMesh || !node.material) return;
+                const cloneMat = material => {
+                    const mat = material.clone();
+                    mat.transparent = true;
+                    mat.opacity = 0;
+                    mat.depthWrite = false;
+                    mat.needsUpdate = true;
+                    mat.userData.tinCShadowBaseOpacity = 1;
+                    return mat;
+                };
+                node.material = Array.isArray(node.material) ? node.material.map(cloneMat) : cloneMat(node.material);
+                node.renderOrder = 31;
+            });
+            this.scene.add(rig.root);
+            return { rig, side, visible:false };
+        });
+    }
+
+    // Phân thân tách khỏi hai bên người chơi, cùng quay lưng với cá, cùng giơ cần
+    // và đập xuống; sau va chạm chúng thu lại đúng vào vị trí người chơi.
+    updateFishingRodTinCShadows(state, now = Date.now()) {
+        if (!state || !this.pRig || !this.pRig.root) return;
+        this.ensureFishingRodTinCShadowRigs();
+        const elapsed = Math.max(0, now - state.slamStartedAt);
+        const splitT = Math.max(0, Math.min(1, elapsed / 300));
+        const splitEase = splitT * splitT * (3 - 2 * splitT);
+        const returnT = Math.max(0, Math.min(1, (elapsed - 1270) / 380));
+        const returnEase = returnT * returnT * (3 - 2 * returnT);
+        const facing = (Number(state.originalFacing) || 0) + Math.PI;
+        const rightX = Math.cos(facing);
+        const rightZ = -Math.sin(facing);
+        const playerRoot = this.pRig.root;
+        const baseX = playerRoot.position.x;
+        const baseY = playerRoot.position.y;
+        const baseZ = playerRoot.position.z;
+        const spread = 76 * splitEase * (1 - returnEase);
+        const liftT = Math.max(0, Math.min(1, (elapsed - 760) / 240));
+        const dropT = Math.max(0, Math.min(1, (elapsed - 1000) / 150));
+        const lift = elapsed < 1000 ? 15 * liftT : 15 * (1 - dropT * dropT * (3 - 2 * dropT));
+        const alpha = 0.48 * splitEase * (1 - returnEase);
+
+        this.fishingRodTinCShadowRigs.forEach(shadow => {
+            const rig = shadow.rig;
+            rig.root.visible = alpha > 0.015;
+            if (!rig.root.visible) return;
+            rig.root.position.set(
+                baseX + rightX * shadow.side * spread,
+                baseY + lift,
+                baseZ + rightZ * shadow.side * spread
+            );
+            rig.root.rotation.set(0, facing, 0);
+            rig.root.scale.setScalar(0.94 + splitEase * 0.06 - returnEase * 0.12);
+            rig.root.traverse(node => {
+                if (!node.isMesh || !node.material) return;
+                const mats = Array.isArray(node.material) ? node.material : [node.material];
+                mats.forEach(mat => {
+                    mat.transparent = true;
+                    mat.opacity = alpha * (mat.userData.tinCShadowBaseOpacity || 1);
+                    mat.depthWrite = false;
+                });
+            });
+            this.updateCharacterRig(rig, {
+                color:'#34495e', race:'human', isMoving:false, isSwimming:false,
+                isAtk:false, isSlamming:true, isShooting:false, isEquipped:false,
+                equipMythic:false, equipFireAnt:false, equipElectric:false,
+                equipFishman:false, equipLamBeo:false, equipTin:false,
+                fishingRodEquipped:true, fishingActive:false, fishingHooked:false,
+                fishingCastLength:0, fishingRodAttackStartedAt:0,
+                fishingRodTinCStartedAt:0, fishingRodZStartedAt:state.slamStartedAt,
+                fishingRodXStartedAt:0, fishingTargetWorld:null, hakiActive:false,
+                animTime:now
+            });
+            // updateCharacterRig điều chỉnh hoạt ảnh tay; đảm bảo nhãn và dây không xuất hiện.
+            if (rig.label) rig.label.visible = false;
+            if (rig.fishingLine) rig.fishingLine.visible = false;
+            if (rig.effectRing) rig.effectRing.visible = false;
+        });
+    }
+
+    // Vết nứt và dải đen riêng tại điểm đập của từng phân thân, cùng kiểu với cú đập chính.
+    createFishingRodTinCShadowImpact(shadow) {
+        if (!shadow || !shadow.rig || !shadow.rig.root || !this.scene) return;
+        const root = shadow.rig.root;
+        const impactX = root.position.x;
+        const impactZ = root.position.z;
+        const groundY = root.position.y + 0.65;
+        const facing = root.rotation.y;
+        const forwardX = Math.sin(facing), forwardZ = Math.cos(facing);
+        const crack = new THREE.Group();
+        const darkMat = new THREE.LineBasicMaterial({color:0x100d0a,transparent:true,opacity:1,depthWrite:false});
+        const edgeMat = new THREE.LineBasicMaterial({color:0x80603b,transparent:true,opacity:0.95,depthWrite:false});
+        const glowMat = new THREE.LineBasicMaterial({color:0x8beaff,transparent:true,opacity:0.82,depthWrite:false});
+        const mainPoints = [
+            new THREE.Vector3(0,1,0),new THREE.Vector3(11,1,62),
+            new THREE.Vector3(-10,1,132),new THREE.Vector3(13,1,204),
+            new THREE.Vector3(-12,1,282),new THREE.Vector3(10,1,360),
+            new THREE.Vector3(-7,1,445),new THREE.Vector3(0,1,530)
+        ];
+        crack.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(mainPoints),darkMat));
+        const sections = [[0,2,0],[8,6,72],[-7,7,145],[10,8,220],[-8,7,295],[7,6,370],[-4,4,450],[0,1,530]];
+        const vertices=[],indices=[];
+        sections.forEach(([cx,w,z])=>vertices.push(cx-w,1.25,z,cx+w,1.25,z));
+        for(let i=0;i<sections.length-1;i++){const a=i*2,b=a+1,c=a+2,d=a+3;indices.push(a,b,c,b,d,c);}
+        const trailGeo=new THREE.BufferGeometry();
+        trailGeo.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+        trailGeo.setIndex(indices);trailGeo.computeVertexNormals();
+        const trailMat=new THREE.MeshBasicMaterial({color:0x050403,transparent:true,opacity:0.82,depthWrite:false,side:THREE.DoubleSide});
+        crack.add(new THREE.Mesh(trailGeo,trailMat));
+        [
+            [new THREE.Vector3(4,1,56),new THREE.Vector3(47,1,82),new THREE.Vector3(79,1,122),new THREE.Vector3(103,1,158)],
+            [new THREE.Vector3(-4,1,132),new THREE.Vector3(-48,1,163),new THREE.Vector3(-82,1,205),new THREE.Vector3(-108,1,245)],
+            [new THREE.Vector3(9,1,278),new THREE.Vector3(53,1,310),new THREE.Vector3(88,1,352)],
+            [new THREE.Vector3(-5,1,405),new THREE.Vector3(-43,1,435),new THREE.Vector3(-69,1,474)],
+            [new THREE.Vector3(0,2,0),new THREE.Vector3(0,2,530)]
+        ].forEach(points=>crack.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(points),points.length===2?glowMat:edgeMat)));
+        crack.position.set(impactX,groundY,impactZ);
+        crack.rotation.y=facing;
+        this.scene.add(crack);
+        this.fishingRodGroundFx.push({group:crack,startedAt:Date.now(),duration:5000,materials:[darkMat,edgeMat,glowMat,trailMat]});
+
+        const waveGroup=new THREE.Group();
+        const waveMatA=new THREE.MeshBasicMaterial({color:0x8beaff,transparent:true,opacity:0.8,depthWrite:false,side:THREE.DoubleSide});
+        const waveMatB=new THREE.MeshBasicMaterial({color:0xffd76a,transparent:true,opacity:0.68,depthWrite:false,side:THREE.DoubleSide});
+        const waveA=new THREE.Mesh(new THREE.TorusGeometry(70,3,8,72),waveMatA);
+        const waveB=new THREE.Mesh(new THREE.TorusGeometry(118,2.2,8,72),waveMatB);
+        waveA.rotation.x=-Math.PI/2;waveB.rotation.x=-Math.PI/2;
+        waveGroup.add(waveA,waveB);waveGroup.position.set(impactX,groundY+3,impactZ);
+        this.scene.add(waveGroup);
+        this.fishingRodGroundFx.push({group:waveGroup,startedAt:Date.now(),duration:1400,materials:[waveMatA,waveMatB]});
+        this.createParticles(impactX,impactZ,'#8beaff',this.performanceMode?14:22,13);
+        this.applyShake(11);
+
+        // Mỗi phân thân gây đúng 200 sát thương độc lập với cú đập chính.
+        if(this.fishingState&&this.fishingState.phase==='catch')this.damageFishingTarget(200);
+        this.ents.slice().forEach(enemy=>{
+            if(!this.isPlayerDamageableEnemy(enemy)||!this.isSameCombatLayer(enemy))return;
+            const ex=Number(enemy.x)+(Number(enemy.s)||0)/2;
+            const ez=Number(enemy.y)+(Number(enemy.s)||0)/2;
+            if(Math.hypot(ex-impactX,ez-impactZ)>470)return;
+            this.applyDamage(enemy,200);
+            this.createParticles(ex,ez,'#8beaff',this.performanceMode?4:7,5);
+        });
     }
 
     createFishingRodTinCImpact(state) {
@@ -9449,7 +9762,11 @@ class Game {
             this.applyDamage(enemy,200);
             this.createParticles(ex,ez,'#8beaff',this.performanceMode?5:9,6);
         });
-        this.showMsg('☯ BÁT QUÁI GIÁNG THẾ! Cú đập gây 200 sát thương, vết nứt và vệt chấn động kéo dài!');
+        // Hai phân thân đồng bộ đập xuống cùng nhịp; mỗi phân thân gây thêm 200 sát thương.
+        if (this.fishingRodTinCShadowRigs) {
+            this.fishingRodTinCShadowRigs.forEach(shadow => this.createFishingRodTinCShadowImpact(shadow));
+        }
+        this.showMsg('☯ BÁT QUÁI GIÁNG THẾ! Đòn chính và mỗi phân thân gây 200 sát thương!');
     }
 
     // Spin gây sát thương theo nhịp; hết 5 giây thì chuyển sang cú giáng đất Bát Quái.
@@ -9469,6 +9786,7 @@ class Game {
             this.p.fishingRodXStartedAt = 0;
             this.p.fishingRodXFlightHeight = 0;
             this.p.isSlamming = false;
+            if (this.fishingRodTinCShadowRigs) this.fishingRodTinCShadowRigs.forEach(shadow => { shadow.rig.root.visible = false; });
             this.disposeFishingRodTinCBagua();
             return;
         }
@@ -9514,6 +9832,11 @@ class Game {
                 // nên nhân vật hoàn tất xoay hướng trong 220 ms đầu rồi mới giáng xuống.
                 this.p.fishingRodZFacingTo = originalFacing + Math.PI;
                 this.p.facing = originalFacing;
+                this.ensureFishingRodTinCShadowRigs();
+                this.fishingRodTinCShadowRigs.forEach(shadow => {
+                    shadow.rig.root.visible = true;
+                    shadow.rig.root.position.copy(this.pRig.root.position);
+                });
                 this.syncMove(true);
             }
         } else if (state.phase === 'slam') {
@@ -9532,6 +9855,7 @@ class Game {
                 this.p.fishingRodXFlightHeight = 0;
                 this.p.fishingRodTinCStartedAt = 0;
                 this.fishingRodTinCState = null;
+                if (this.fishingRodTinCShadowRigs) this.fishingRodTinCShadowRigs.forEach(shadow => { shadow.rig.root.visible = false; });
                 this.disposeFishingRodTinCBagua();
                 this.createParticles(this.p.x,this.p.y,'#8beaff',26,10);
                 this.syncMove(true);
@@ -9566,10 +9890,11 @@ class Game {
                     bagua.rotation.set(-Math.PI/2,0,0);
                     const slamElapsed = Math.max(0,now-state.slamStartedAt);
                     const settle = Math.min(1, slamElapsed/180);
-                    const pulse = 2 * (1 + Math.sin(slamElapsed*0.018)*0.025) * (0.92 + settle*0.08);
+                    const pulse = 2.6 * (1 + Math.sin(slamElapsed*0.018)*0.025) * (0.92 + settle*0.08);
                     bagua.scale.setScalar(pulse);
                 }
             }
+            if (state.phase === 'slam') this.updateFishingRodTinCShadows(state, now);
             // Dây câu chỉ được cập nhật trong giai đoạn xoay, sau đó cần chuyển sang hoạt ảnh giáng đòn.
             const fishRig = this.fishingFishRig;
             const line = this.pRig.fishingLine;
@@ -9592,6 +9917,450 @@ class Game {
                     line.geometry.computeBoundingSphere();
                 } else line.geometry.setFromPoints([start,middle,localEnd]);
             }
+        }
+    }
+
+
+    // Đồng bộ các mốc hoạt ảnh của chiêu C Chuột Béo.
+    // Trong đoạn bay, nhân vật lộn mèo quanh trục ngang X; hướng Y vẫn cố định ngược hướng cá.
+    getFishingRodChuotCVisualState(startedAt, now = Date.now(), facingFrom = null, facingTo = null) {
+        const start = Number(startedAt) || 0;
+        const elapsed = now - start;
+        const duration = 6500;
+        if (!start || elapsed < 0 || elapsed >= duration) {
+            return {active:false, elapsed, height:0, roll:0, spinAngle:0, facing:null, phase:'idle'};
+        }
+        const ease = value => {
+            const t = Math.max(0, Math.min(1, value));
+            return t * t * (3 - 2 * t);
+        };
+        const jumpStart = 1850;
+        const spinStart = 2250;
+        const spinEnd = 5250;
+        const impactAt = 5850;
+        let height = 0;
+        let roll = 0;
+        let phase = 'charge';
+        if (elapsed >= jumpStart && elapsed < spinStart) {
+            height = 215 * ease((elapsed - jumpStart) / (spinStart - jumpStart));
+            phase = 'jump';
+        } else if (elapsed >= spinStart && elapsed < spinEnd) {
+            height = 215 + Math.sin(elapsed * 0.014) * 7;
+            // Lộn mèo nhanh: 12 vòng trong 3 giây quanh trục ngang X.
+            // Không cộng góc vào yaw nên nhân vật không xoay vòng quanh trục đứng.
+            roll = ((elapsed - spinStart) / 3000) * Math.PI * 2 * 12;
+            phase = 'spin';
+        } else if (elapsed >= spinEnd && elapsed < impactAt) {
+            height = 215 * (1 - ease((elapsed - spinEnd) / (impactAt - spinEnd)));
+            phase = 'slam';
+        } else if (elapsed >= impactAt) {
+            height = 0;
+            phase = 'recover';
+        }
+        let facing = null;
+        if (Number.isFinite(facingFrom) && Number.isFinite(facingTo)) {
+            const delta = Math.atan2(Math.sin(facingTo - facingFrom), Math.cos(facingTo - facingFrom));
+            const turn = ease(elapsed / 470);
+            facing = Number(facingFrom) + delta * turn;
+            if (elapsed >= 470) facing = Number(facingTo);
+        }
+        return {active:true, elapsed, height, roll, spinAngle:roll, facing, phase};
+    }
+
+    // Giữ tâm lộn mèo của chiêu C ở giữa thân thay vì tại gốc rig ở bàn chân.
+    // Gốc rig vẫn ở mặt đất để không làm thay đổi tọa độ di chuyển/collision của game.
+    applyFishingRodChuotCPivot(rig, active) {
+        if (!active || !rig || !rig.root) return;
+        const root = rig.root;
+        const pivotY = 30; // Tâm giữa thân nhân vật theo hệ tọa độ của createCharacterRig.
+        const rotatedPivot = new THREE.Vector3(0, pivotY, 0).applyEuler(root.rotation);
+        // Giữ điểm (0, 30, 0) đứng yên trong thế giới; chỉ bù gốc rig ngược lại.
+        root.position.x -= rotatedPivot.x;
+        root.position.y += pivotY - rotatedPivot.y;
+        root.position.z -= rotatedPivot.z;
+    }
+
+    // Aura đen lúc lấy đà và vòng xoáy lửa vàng trong đoạn bay được tạo một lần rồi tái sử dụng.
+    ensureFishingRodChuotCVisuals(rig) {
+        if (!rig || !rig.root) return;
+        if (!rig.chuotFishingCAuraGroup) {
+            const aura = new THREE.Group();
+            const darkMat = new THREE.MeshBasicMaterial({
+                color:0x090807, transparent:true, opacity:0.46,
+                depthWrite:false, side:THREE.DoubleSide
+            });
+            const darkMat2 = new THREE.MeshBasicMaterial({
+                color:0x21170c, transparent:true, opacity:0.34,
+                depthWrite:false, side:THREE.DoubleSide
+            });
+            const ringA = new THREE.Mesh(new THREE.TorusGeometry(62,4,7,54), darkMat);
+            const ringB = new THREE.Mesh(new THREE.TorusGeometry(88,2.5,6,54), darkMat2);
+            const ringC = new THREE.Mesh(new THREE.TorusGeometry(76,2,6,54), darkMat);
+            ringA.rotation.x = -Math.PI / 2;
+            ringB.rotation.set(0.72,0.4,0.2);
+            ringC.rotation.set(1.1,-0.6,0.7);
+            aura.add(ringA,ringB,ringC);
+            for (let i=0;i<12;i++) {
+                const shard = new THREE.Mesh(
+                    new THREE.ConeGeometry(5 + (i%3)*2, 48 + (i%4)*10, 4),
+                    i%2 ? darkMat : darkMat2
+                );
+                const a = (i/12)*Math.PI*2;
+                shard.position.set(Math.cos(a)*(56+(i%3)*9), 36+Math.sin(a*2)*19, Math.sin(a)*(56+(i%3)*9));
+                shard.rotation.set(Math.sin(a)*0.8, a, Math.cos(a)*0.7);
+                aura.add(shard);
+            }
+            aura.position.y = 38;
+            rig.root.add(aura);
+            rig.chuotFishingCAuraGroup = aura;
+        }
+        if (!rig.chuotFishingCSpinGroup) {
+            const spin = new THREE.Group();
+            const glowMat = new THREE.MeshBasicMaterial({
+                color:0xff7a18, transparent:true, opacity:0.28,
+                depthWrite:false, side:THREE.DoubleSide
+            });
+            const goldMat = new THREE.MeshBasicMaterial({
+                color:0xffc928, transparent:true, opacity:0.94,
+                depthWrite:false, side:THREE.DoubleSide
+            });
+            const highlightMat = new THREE.MeshBasicMaterial({
+                color:0xfff1a0, transparent:true, opacity:0.78,
+                depthWrite:false, side:THREE.DoubleSide
+            });
+
+            // Vành khuyên 3D: rỗng ở giữa để nhân vật nằm lọt trong vòng.
+            // Mặt vòng nằm trên mặt phẳng YZ, nên quỹ đạo chạy qua trước mặt
+            // và sau lưng nhân vật, không chạy ngang qua hai bên vai.
+            // Không thêm lửa hay vật thể nào ở bên trong lòng vòng.
+            const outerGlow = new THREE.Mesh(
+                new THREE.TorusGeometry(76, 19, 12, 96),
+                glowMat
+            );
+            const thickRing = new THREE.Mesh(
+                new THREE.TorusGeometry(76, 13, 12, 96),
+                goldMat
+            );
+            const brightEdge = new THREE.Mesh(
+                new THREE.TorusGeometry(76, 3.2, 8, 96),
+                highlightMat
+            );
+
+            // Torus mặc định nằm trên XY; xoay 90 độ để thành mặt phẳng YZ.
+            // Lòng vòng hướng theo trục vai-trái/phải, còn vành chạy trước/sau lưng.
+            outerGlow.rotation.y = Math.PI / 2;
+            thickRing.rotation.y = Math.PI / 2;
+            brightEdge.rotation.y = Math.PI / 2;
+            outerGlow.position.x = -1.2;
+            thickRing.position.x = 0;
+            brightEdge.position.x = 1.2;
+
+            spin.add(outerGlow, thickRing, brightEdge);
+            // Tách vành khỏi root xoay lộn: vành đứng yên, không bị lật/méo
+            // theo cú lộn mèo. Đặt cùng parent với root để có thể bám theo vị trí
+            // và hướng nhìn ngang của nhân vật mà không nhận rotation.x của root.
+            spin.position.copy(rig.root.position);
+            spin.position.y += 30;
+            if (rig.root.parent) rig.root.parent.add(spin);
+            else this.scene.add(spin);
+            rig.chuotFishingCSpinGroup = spin;
+        }
+    }
+
+    createFishingRodChuotCPrepImpact(state) {
+        if (!state || state.prepImpactDone || !this.scene) return;
+        state.prepImpactDone = true;
+        const x = this.p.x, z = this.p.y;
+        // Hướng cú đập là hướng lưng nhân vật: quay ngược hoàn toàn với cá.
+        const facing = Number.isFinite(state.facingAwayFromFish)
+            ? state.facingAwayFromFish
+            : (Number(this.p.fishingRodChuotCFacingTo) || 0);
+        const forwardX = Math.sin(facing), forwardZ = Math.cos(facing);
+        const sideX = Math.cos(facing), sideZ = -Math.sin(facing);
+        const groundY = (this.pRig && this.pRig.root ? this.pRig.root.position.y : (Number(this.p.buildingHeight)||0)) + 1.2;
+
+        // Tia lửa vàng/cam bùng ra dọc theo hướng ngược cá, không tỏa về phía cá.
+        this.createParticles(x + forwardX*24, z + forwardZ*24, '#ffd43b', this.performanceMode?14:24, 10);
+        this.createParticles(x + forwardX*34, z + forwardZ*34, '#fff0a0', this.performanceMode?8:14, 7);
+        this.createParticles(x + forwardX*26, z + forwardZ*26, '#ff8a1c', this.performanceMode?8:14, 8);
+
+        const burst = new THREE.Group();
+        const gold = new THREE.MeshBasicMaterial({color:0xffd43b,transparent:true,opacity:0.95,depthWrite:false});
+        const orange = new THREE.MeshBasicMaterial({color:0xff841c,transparent:true,opacity:0.8,depthWrite:false});
+        const ringA = new THREE.Mesh(new THREE.TorusGeometry(25,3.2,8,48),gold);
+        const ringB = new THREE.Mesh(new THREE.TorusGeometry(42,2,8,48),orange);
+        ringA.rotation.x = -Math.PI/2;
+        ringB.rotation.x = -Math.PI/2;
+        burst.add(ringA,ringB);
+        burst.position.set(x,groundY,z);
+        burst.rotation.y = facing;
+        this.scene.add(burst);
+        this.fishingRodGroundFx.push({group:burst,startedAt:Date.now(),duration:850,materials:[gold,orange]});
+
+        // Vết nứt và vệt đen nhỏ kéo ra khỏi chân theo đúng hướng đập (ngược hướng cá).
+        const crack = new THREE.Group();
+        const darkMat = new THREE.LineBasicMaterial({color:0x090806,transparent:true,opacity:0.96,depthWrite:false});
+        const edgeMat = new THREE.LineBasicMaterial({color:0xb87920,transparent:true,opacity:0.88,depthWrite:false});
+        const trailMat = new THREE.MeshBasicMaterial({color:0x050403,transparent:true,opacity:0.9,depthWrite:false,side:THREE.DoubleSide});
+        const main = new THREE.Line(new THREE.BufferGeometry().setFromPoints([
+            new THREE.Vector3(0,1.4,0), new THREE.Vector3(5,1.4,32), new THREE.Vector3(-5,1.4,66),
+            new THREE.Vector3(3,1.4,99), new THREE.Vector3(0,1.4,145)
+        ]), darkMat);
+        crack.add(main);
+        const branchSets = [
+            [new THREE.Vector3(2,1.5,32),new THREE.Vector3(23,1.5,45),new THREE.Vector3(36,1.5,66)],
+            [new THREE.Vector3(-4,1.5,64),new THREE.Vector3(-25,1.5,82),new THREE.Vector3(-39,1.5,105)],
+            [new THREE.Vector3(2,1.5,100),new THREE.Vector3(18,1.5,115),new THREE.Vector3(27,1.5,133)]
+        ];
+        branchSets.forEach(points=>crack.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(points),edgeMat)));
+        const verts = [
+            -7,1.2,0, 7,1.2,0,
+            -11,1.2,42, 11,1.2,42,
+            -7,1.2,92, 7,1.2,92,
+            -3,1.2,145, 3,1.2,145
+        ];
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position',new THREE.Float32BufferAttribute(verts,3));
+        geo.setIndex([0,1,2,1,3,2,2,3,4,3,5,4,4,5,6,5,7,6]);
+        geo.computeVertexNormals();
+        crack.add(new THREE.Mesh(geo,trailMat));
+        crack.position.set(x,groundY,z);
+        crack.rotation.y = facing;
+        this.scene.add(crack);
+        this.fishingRodGroundFx.push({group:crack,startedAt:Date.now(),duration:2400,materials:[darkMat,edgeMat,trailMat]});
+
+        // Tia lửa dạng mảnh nhọn bay văng về phía đối diện con cá.
+        const sparkCount = this.performanceMode ? 7 : 13;
+        for (let i=0;i<sparkCount;i++) {
+            const vx = forwardX*(2.4+Math.random()*3.2) + sideX*(Math.random()-0.5)*2.2;
+            const vz = forwardZ*(2.4+Math.random()*3.2) + sideZ*(Math.random()-0.5)*2.2;
+            const vy = 4.5 + Math.random()*6.5;
+            const mat = new THREE.MeshBasicMaterial({color:i%2?0xff8a1c:0xffe45c,transparent:true,opacity:0.96});
+            const mesh = new THREE.Mesh(new THREE.ConeGeometry(2.2+Math.random()*1.8,13+Math.random()*13,5),mat);
+            const along = 15 + Math.random()*55;
+            const lateral = (Math.random()-0.5)*34;
+            mesh.position.set(x+forwardX*along+sideX*lateral,groundY+5,z+forwardZ*along+sideZ*lateral);
+            const dir = new THREE.Vector3(vx,vy,vz).normalize();
+            mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),dir);
+            this.scene.add(mesh);
+            this.fishingRodDebris.push({mesh,vx,vy,vz,spin:(Math.random()-0.5)*0.22,startedAt:Date.now(),life:650+Math.random()*420});
+        }
+        this.applyShake(9);
+        const hp = this.damageFishingTarget(50);
+        if (hp > 0) this.showMsg('🐭 CẦN C CHUỘT BÉO: Đòn mở màn gây 50 sát thương! Cá còn '+hp+' HP.');
+    }
+
+    createFishingRodChuotCFinalImpact(state) {
+        if (!state || state.finalImpactDone || !this.scene) return;
+        state.finalImpactDone = true;
+        const facing = Number.isFinite(state.facingAwayFromFish)
+            ? state.facingAwayFromFish
+            : (Number(this.p.fishingRodChuotCFacingTo) || 0);
+        const forwardX = Math.sin(facing), forwardZ = Math.cos(facing);
+        const sideX = Math.cos(facing), sideZ = -Math.sin(facing);
+        const root = this.pRig && this.pRig.root ? this.pRig.root : null;
+        const impactX = root ? root.position.x : this.p.x;
+        const impactZ = root ? root.position.z : this.p.y;
+        const floorY = (Number(this.p.buildingHeight)||0) + (this.p.inFishmanShip ? FISHMAN_SHIP.floorY : (this.isPlayerAtSea() ? -34-(Number(this.p.seaDepth)||0) : 0));
+        const groundY = floorY + 1.2;
+        this.applyShake(25);
+        this.createParticles(impactX,impactZ,'#ffd12e',this.performanceMode?34:58,24);
+        this.createParticles(impactX,impactZ,'#ff7a18',this.performanceMode?24:42,28);
+        this.createParticles(impactX,impactZ,'#fff0a0',this.performanceMode?18:30,17);
+
+        // Dải đen và các vết nứt chạy dài về phía trước như cú đập cuối trong video tham khảo.
+        const crack = new THREE.Group();
+        const darkMat = new THREE.LineBasicMaterial({color:0x080706,transparent:true,opacity:1,depthWrite:false});
+        const edgeMat = new THREE.LineBasicMaterial({color:0x9a5a18,transparent:true,opacity:0.9,depthWrite:false});
+        const goldMat = new THREE.LineBasicMaterial({color:0xffd43b,transparent:true,opacity:0.92,depthWrite:false});
+        const centerPoints = [
+            new THREE.Vector3(0,1,0),new THREE.Vector3(10,1,58),
+            new THREE.Vector3(-13,1,124),new THREE.Vector3(15,1,198),
+            new THREE.Vector3(-11,1,272),new THREE.Vector3(12,1,348),
+            new THREE.Vector3(-8,1,424),new THREE.Vector3(0,1,525)
+        ];
+        crack.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(centerPoints),darkMat));
+        const sections = [[0,4,0],[7,13,72],[-8,17,148],[11,19,225],[-9,17,303],[8,14,382],[-5,9,460],[0,2,525]];
+        const verts=[], indices=[];
+        sections.forEach(([cx,w,d])=>verts.push(cx-w,1.1,d,cx+w,1.1,d));
+        for(let i=0;i<sections.length-1;i++){const a=i*2,b=a+1,c=a+2,d=a+3;indices.push(a,b,c,b,d,c);}
+        const trailGeo = new THREE.BufferGeometry();
+        trailGeo.setAttribute('position',new THREE.Float32BufferAttribute(verts,3));
+        trailGeo.setIndex(indices);
+        trailGeo.computeVertexNormals();
+        const trailMat = new THREE.MeshBasicMaterial({color:0x050403,transparent:true,opacity:0.88,depthWrite:false,side:THREE.DoubleSide});
+        crack.add(new THREE.Mesh(trailGeo,trailMat));
+        [
+            [new THREE.Vector3(4,1,54),new THREE.Vector3(43,1,80),new THREE.Vector3(76,1,122),new THREE.Vector3(98,1,166)],
+            [new THREE.Vector3(-5,1,135),new THREE.Vector3(-45,1,164),new THREE.Vector3(-77,1,211),new THREE.Vector3(-105,1,252)],
+            [new THREE.Vector3(8,1,285),new THREE.Vector3(51,1,315),new THREE.Vector3(84,1,361)],
+            [new THREE.Vector3(-7,1,408),new THREE.Vector3(-42,1,441),new THREE.Vector3(-66,1,481)]
+        ].forEach(points=>crack.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(points),edgeMat)));
+        crack.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([
+            new THREE.Vector3(0,2,0),new THREE.Vector3(0,2,525)
+        ]),goldMat));
+        crack.position.set(impactX,groundY,impactZ);
+        crack.rotation.y = facing;
+        this.scene.add(crack);
+        this.fishingRodGroundFx.push({group:crack,startedAt:Date.now(),duration:5200,materials:[darkMat,edgeMat,goldMat,trailMat]});
+
+        // Vòng lửa vàng cam bật rộng, lan xa hơn đầu vệt đen.
+        const fireWave = new THREE.Group();
+        const fireGold = new THREE.MeshBasicMaterial({color:0xffd12e,transparent:true,opacity:0.9,depthWrite:false,side:THREE.DoubleSide});
+        const fireOrange = new THREE.MeshBasicMaterial({color:0xff7117,transparent:true,opacity:0.76,depthWrite:false,side:THREE.DoubleSide});
+        const waveA = new THREE.Mesh(new THREE.TorusGeometry(72,5,8,72),fireGold);
+        const waveB = new THREE.Mesh(new THREE.TorusGeometry(126,3.4,8,72),fireOrange);
+        waveA.rotation.x=-Math.PI/2; waveB.rotation.x=-Math.PI/2;
+        fireWave.add(waveA,waveB);
+        fireWave.position.set(impactX,groundY+4,impactZ);
+        this.scene.add(fireWave);
+        this.fishingRodGroundFx.push({group:fireWave,startedAt:Date.now(),duration:1500,materials:[fireGold,fireOrange]});
+
+        // Các tia lửa hình nón được phóng dọc theo hướng cú đập, văng xa hơn vệt nứt.
+        const sparkCount = this.performanceMode ? 10 : 20;
+        for(let i=0;i<sparkCount;i++){
+            const orange = i%2===0;
+            const material = new THREE.MeshBasicMaterial({color:orange?0xff7a18:0xffe45c,transparent:true,opacity:0.95});
+            const geometry = new THREE.ConeGeometry(3.5+Math.random()*3,20+Math.random()*24,5);
+            const mesh = new THREE.Mesh(geometry,material);
+            const along = 320 + Math.random()*390;
+            const lateral = (Math.random()-0.5)*150;
+            mesh.position.set(
+                impactX + forwardX*along + sideX*lateral,
+                groundY + 9 + Math.random()*25,
+                impactZ + forwardZ*along + sideZ*lateral
+            );
+            mesh.rotation.set((Math.random()-0.5)*1.5, facing+(Math.random()-0.5)*0.8, (Math.random()-0.5)*1.5);
+            this.scene.add(mesh);
+            this.fishingRodDebris.push({
+                mesh, vx:forwardX*(3.5+Math.random()*4)+sideX*(Math.random()-0.5)*2.5,
+                vy:5+Math.random()*9, vz:forwardZ*(3.5+Math.random()*4)+sideZ*(Math.random()-0.5)*2.5,
+                spin:(Math.random()-0.5)*0.2, startedAt:Date.now(), life:900+Math.random()*650
+            });
+        }
+        this.createParticles(impactX+forwardX*300,impactZ+forwardZ*300,'#ffd12e',this.performanceMode?12:24,24);
+
+        // Cú đập kết thúc gây 200 sát thương cho cá đang mắc câu.
+        const fishHp = this.damageFishingTarget(200);
+        if (fishHp > 0) this.showMsg('🐭 CẦN C CHUỘT BÉO: Cú giáng cuối gây 200 sát thương! Cá còn '+fishHp+' HP.');
+        const hitRadius = 310;
+        this.ents.slice().forEach(enemy=>{
+            if(!this.isPlayerDamageableEnemy(enemy)||!this.isSameCombatLayer(enemy))return;
+            const ex=Number(enemy.x)+(Number(enemy.s)||0)/2;
+            const ez=Number(enemy.y)+(Number(enemy.s)||0)/2;
+            if(Math.hypot(ex-impactX,ez-impactZ)>hitRadius)return;
+            this.applyDamage(enemy,200);
+            this.createParticles(ex,ez,'#ffd12e',this.performanceMode?4:7,7);
+        });
+    }
+
+    // Chiêu C đặc biệt chỉ dành cho Chuột Béo khi đã trang bị cần câu và cá đã cắn câu.
+    performFishingRodChuotC() {
+        if (!this.p.fishingRodEquipped || this.p.specialCharacter !== 'chuot' || this.p.isDead) return false;
+        if (!this.fishingState || this.fishingState.phase !== 'catch') {
+            this.showMsg('🐭 Chiêu C đặc biệt chỉ dùng được khi cá đã cắn câu!');
+            return false;
+        }
+        if (this.fishingRodChuotCState || this.fishingRodTinCState || this.fishingRodXState ||
+            (this.p.cds.fishingRodChuotC || 0) > 0) return false;
+        const now = Date.now();
+        const fishX = Number(this.fishingState.fishX ?? this.fishingState.targetX ?? (this.p.x + Math.sin(this.p.facing)*100));
+        const fishZ = Number(this.fishingState.fishZ ?? this.fishingState.targetZ ?? (this.p.y + Math.cos(this.p.facing)*100));
+        // Hướng từ người chơi tới cá; nhân vật phải quay lưng về phía cá trong toàn bộ chiêu.
+        const fishFacing = Math.atan2(fishX-this.p.x,fishZ-this.p.y);
+        const originalFacing = Number(this.p.facing)||0;
+        // Góc đối diện chính xác 180 độ so với hướng cá, chuẩn hóa để nội suy góc ngắn nhất.
+        const facingAwayFromFish = Math.atan2(
+            Math.sin(fishFacing + Math.PI),
+            Math.cos(fishFacing + Math.PI)
+        );
+        this.p.cds.fishingRodChuotC = 18000;
+        this.p.fishingRodChuotCStartedAt = now;
+        this.p.fishingRodChuotCFacingFrom = originalFacing;
+        this.p.fishingRodChuotCFacingTo = facingAwayFromFish;
+        this.p.fishingRodChuotCFlightHeight = 0;
+        this.p.isMoving = false;
+        this.p.isAtk = false;
+        this.p.isSlamming = false;
+        this.fishingRodChuotCState = {
+            startedAt:now,
+            firstImpactAt:now+1250,
+            jumpStartAt:now+1850,
+            spinStartAt:now+2250,
+            spinEndAt:now+5250,
+            finalImpactAt:now+5850,
+            endsAt:now+6500,
+            nextDamageAt:now+2250,
+            tickMs:300,
+            hitCount:0,
+            originalFacing,
+            fishFacing,
+            facingAwayFromFish,
+            prepImpactDone:false,
+            finalImpactDone:false
+        };
+        this.syncMove(true);
+        this.createParticles(this.p.x,this.p.y,'#17120c',this.performanceMode?12:20,13);
+        this.showMsg('🐭 CHUỘT BÉO – CẦN C HOÀNG KIM! Lấy đà, xoáy trên không 3 giây rồi giáng lửa vàng!');
+        return true;
+    }
+
+    updateFishingRodChuotC(now = Date.now()) {
+        const state = this.fishingRodChuotCState;
+        if (!state) return;
+        if (this.p.isDead || !this.p.fishingRodEquipped || this.p.specialCharacter !== 'chuot') {
+            this.p.fishingRodChuotCState = null;
+            this.p.fishingRodChuotCStartedAt = 0;
+            this.p.fishingRodChuotCFacingFrom = null;
+            this.p.fishingRodChuotCFacingTo = null;
+            this.p.fishingRodChuotCFlightHeight = 0;
+            this.p.isSlamming = false;
+            this.syncMove(true);
+            return;
+        }
+        const elapsed = now-state.startedAt;
+        const visual = this.getFishingRodChuotCVisualState(
+            this.p.fishingRodChuotCStartedAt, now,
+            this.p.fishingRodChuotCFacingFrom, this.p.fishingRodChuotCFacingTo
+        );
+        this.p.fishingRodChuotCFlightHeight = visual.height;
+        this.p.isSlamming = (elapsed >= 1080 && elapsed < 1510) || (elapsed >= 5650 && elapsed < 6250);
+
+        if (!state.prepImpactDone && now >= state.firstImpactAt) {
+            this.createFishingRodChuotCPrepImpact(state);
+        }
+        if (elapsed >= state.spinStartAt-state.startedAt && now < state.spinEndAt) {
+            if (now >= state.nextDamageAt) {
+                if (this.fishingState && this.fishingState.phase === 'catch') {
+                    this.damageFishingTarget(40);
+                }
+                const radius = 225;
+                this.ents.slice().forEach(enemy=>{
+                    if(!this.isPlayerDamageableEnemy(enemy)||!this.isSameCombatLayer(enemy))return;
+                    const ex=Number(enemy.x)+(Number(enemy.s)||0)/2;
+                    const ez=Number(enemy.y)+(Number(enemy.s)||0)/2;
+                    if(Math.hypot(ex-this.p.x,ez-this.p.y)>radius)return;
+                    this.applyDamage(enemy,40);
+                    this.createParticles(ex,ez,'#ffd12e',this.performanceMode?2:4,4);
+                });
+                state.hitCount++;
+                state.nextDamageAt = now + state.tickMs;
+            }
+        }
+        if (!state.finalImpactDone && now >= state.finalImpactAt) {
+            this.createFishingRodChuotCFinalImpact(state);
+        }
+        if (now >= state.endsAt) {
+            this.p.fishingRodChuotCStartedAt = 0;
+            this.p.fishingRodChuotCFacingFrom = null;
+            this.p.fishingRodChuotCFacingTo = null;
+            this.p.fishingRodChuotCFlightHeight = 0;
+            this.p.isSlamming = false;
+            this.fishingRodChuotCState = null;
+            this.syncMove(true);
+        } else if (now - (state.lastSyncAt || 0) > 180) {
+            state.lastSyncAt = now;
+            this.syncMove(true);
         }
     }
 
@@ -10263,7 +11032,7 @@ class Game {
 
         const moveDir = this.getInputDirection();
         const atSeaBeforeMove = this.isPlayerAtSea();
-        this.p.isMoving = !!(moveDir.active && !this.dialogueLocked && !this.fishingState && !this.fishingRodTinCState && !this.lamBeoMoveState && (this.p.fishmanStunUntil || 0) < Date.now());
+        this.p.isMoving = !!(moveDir.active && !this.dialogueLocked && !this.fishingState && !this.fishingRodTinCState && !this.fishingRodChuotCState && !this.lamBeoMoveState && (this.p.fishmanStunUntil || 0) < Date.now());
         if (this.p.isMoving) {
             this.movePlayerWithCurrentTransport(moveDir, atSeaBeforeMove);
         }
@@ -10461,6 +11230,7 @@ class Game {
             if(this.p.cds.fishingRodZ > 0) this.p.cds.fishingRodZ -= 16.6;
             if(this.p.cds.fishingRodX > 0) this.p.cds.fishingRodX -= 16.6;
             if(this.p.cds.fishingRodTinC > 0) this.p.cds.fishingRodTinC -= 16.6;
+            if(this.p.cds.fishingRodChuotC > 0) this.p.cds.fishingRodChuotC -= 16.6;
 
             let zDisplayCD = 0; let zMaxCD = 3000;
             if (this.p.fishingRodEquipped) { zDisplayCD = Math.max(zDisplayCD, this.p.cds.fishingRodZ || 0); zMaxCD = 5000; }
@@ -10488,8 +11258,11 @@ class Game {
             document.getElementById('x-cd-overlay').style.height = (Math.max(0, xDisplayCD) / xMaxCD * 100) + "%";
 
             const tinFishingC = this.p.fishingRodEquipped && this.p.specialCharacter === 'tin12345khang';
-            const cCooldown = tinFishingC ? (this.p.cds.fishingRodTinC || 0) : (this.p.equipFireFruit ? (this.p.cds.fireFruitC || 0) : (this.p.cds.mythicC || 0));
-            const cCooldownMax = tinFishingC ? 15000 : (this.p.equipFireFruit ? 15000 : 12000);
+            const chuotFishingC = this.p.fishingRodEquipped && this.p.specialCharacter === 'chuot';
+            const cCooldown = tinFishingC ? (this.p.cds.fishingRodTinC || 0) :
+                (chuotFishingC ? (this.p.cds.fishingRodChuotC || 0) :
+                (this.p.equipFireFruit ? (this.p.cds.fireFruitC || 0) : (this.p.cds.mythicC || 0)));
+            const cCooldownMax = tinFishingC ? 15000 : (chuotFishingC ? 18000 : (this.p.equipFireFruit ? 15000 : 12000));
             document.getElementById('c-cd-overlay').style.height = (Math.max(0, cCooldown) / cCooldownMax * 100) + "%";
         }
 
@@ -15789,6 +16562,94 @@ let leafColor = '#2ecc71';
         if (rig.armL) rig.armL.rotation.z = 0;
         if (rig.armR) rig.armR.rotation.z = 0;
 
+        const chuotCVisual = this.getFishingRodChuotCVisualState(
+            data.fishingRodChuotCStartedAt, Date.now(),
+            data.fishingRodChuotCFacingFrom, data.fishingRodChuotCFacingTo
+        );
+        if (data.fishingRodEquipped && data.specialCharacter === 'chuot' && chuotCVisual.active) {
+            this.ensureFishingRodChuotCVisuals(rig);
+            const elapsed = chuotCVisual.elapsed;
+            if (elapsed < 1100) {
+                const liftT = Math.max(0,Math.min(1,elapsed/720));
+                const ease = liftT*liftT*(3-2*liftT);
+                // Chuột Béo giơ một tay giữ cần cao quá đầu, chuẩn bị bổ xuống.
+                rig.armR.rotation.x = -0.35 - ease*2.35;
+                rig.armR.rotation.z = -0.34;
+                rig.armL.rotation.x = 0.12;
+                if (rig.fishingRodGroup) {
+                    rig.fishingRodGroup.position.set(-2,20,7);
+                    rig.fishingRodGroup.rotation.set(-1.35*ease,0,-0.18-ease*0.12);
+                }
+            } else if (elapsed < 1510) {
+                const t = Math.max(0,Math.min(1,(elapsed-1100)/410));
+                const ease = t*t*(3-2*t);
+                rig.armR.rotation.x = -2.7 + ease*3.05;
+                rig.armR.rotation.z = -0.34*(1-ease);
+                rig.armL.rotation.x = -0.1;
+                if (rig.fishingRodGroup) {
+                    rig.fishingRodGroup.position.set(-2,20,7);
+                    rig.fishingRodGroup.rotation.set(-1.35+ease*1.55,0,-0.3+ease*0.12);
+                }
+            } else if (elapsed < 5550) {
+                // Hai tay giữ chắc cần khi Chuột Béo lộn mèo liên tục trên không.
+                const wobble = Math.sin(elapsed*0.018)*0.07;
+                rig.armR.rotation.x = -1.4+wobble;
+                rig.armL.rotation.x = -1.22-wobble;
+                rig.armR.rotation.z = -0.2;
+                rig.armL.rotation.z = 0.2;
+                if (rig.fishingRodGroup) {
+                    rig.fishingRodGroup.position.set(0,18,7);
+                    rig.fishingRodGroup.rotation.set(Math.PI/2,0,-0.18);
+                }
+            } else {
+                const t = Math.max(0,Math.min(1,(elapsed-5550)/300));
+                rig.armR.rotation.x = -1.4 + t*2.45;
+                rig.armL.rotation.x = -1.22 + t*1.9;
+                if (rig.fishingRodGroup) {
+                    rig.fishingRodGroup.position.set(0,18,7);
+                    rig.fishingRodGroup.rotation.set(1.2-t*1.35,0,-0.18);
+                }
+            }
+            if (rig.chuotFishingCAuraGroup) {
+                const active = elapsed < 2050;
+                rig.chuotFishingCAuraGroup.visible = active;
+                if (active) {
+                    rig.chuotFishingCAuraGroup.rotation.y = elapsed*0.0045;
+                    rig.chuotFishingCAuraGroup.rotation.z = Math.sin(elapsed*0.009)*0.14;
+                    rig.chuotFishingCAuraGroup.scale.setScalar(0.92+Math.sin(elapsed*0.018)*0.12);
+                }
+            }
+            if (rig.chuotFishingCSpinGroup) {
+                const active = elapsed >= 1950 && elapsed < 6100;
+                rig.chuotFishingCSpinGroup.visible = active;
+                if (active) {
+                    // Vành đứng yên theo phương thẳng đứng; chỉ bám theo vị trí
+                    // và hướng quay ngang của nhân vật. Không lấy rotation.x,
+                    // vì vậy nhân vật được tự do lộn mèo bên trong vành tròn.
+                    if (rig.root) {
+                        rig.chuotFishingCSpinGroup.position.copy(rig.root.position);
+                        rig.chuotFishingCSpinGroup.position.y += 30;
+                        rig.chuotFishingCSpinGroup.rotation.set(0, rig.root.rotation.y, 0);
+                    }
+                    rig.chuotFishingCSpinGroup.scale.setScalar(1+Math.sin(elapsed*0.025)*0.1);
+                }
+            }
+        } else {
+            if (rig.chuotFishingCAuraGroup) rig.chuotFishingCAuraGroup.visible = false;
+            if (rig.chuotFishingCSpinGroup) rig.chuotFishingCSpinGroup.visible = false;
+        }
+
+        // Đồng bộ lộn mèo cho cả nhân vật ở máy chủ và người chơi từ xa.
+        const chuotCRigVisual = this.getFishingRodChuotCVisualState(
+            data.fishingRodChuotCStartedAt, Date.now(),
+            data.fishingRodChuotCFacingFrom, data.fishingRodChuotCFacingTo
+        );
+        if (rig.root) {
+            rig.root.rotation.order = 'YXZ';
+            rig.root.rotation.x = data.fishingRodEquipped && data.specialCharacter === 'chuot' && chuotCRigVisual.active
+                ? chuotCRigVisual.roll : 0;
+        }
+
         if (data.fishingRodEquipped && data.fishingRodTinCStartedAt && Date.now() - data.fishingRodTinCStartedAt < 5000) {
             // Chiêu C: hai tay giữ chắc đúng một điểm nắm; chỉ cây cần xoay nhanh quanh tay cầm như video.
             // Không lắc cổ tay, không quay hai cánh tay theo vòng tròn và không xoay root của nhân vật.
@@ -15955,7 +16816,7 @@ let leafColor = '#2ecc71';
                     let middle = new THREE.Vector3(-12, 34, 24);
                     if (lineMode === 'cast') {
                         // Dây được kéo dài qua mép bờ; đầu dây chúi xuống dưới mặt nước.
-                        const castLength = Math.max(36, Math.min(360, Number(data.fishingCastLength) || 135));
+                        const castLength = Math.max(90, Math.min(900, Number(data.fishingCastLength) || 337.5));
                         middle.set(-12, 20, castLength * 0.48);
                         end.set(-18, -58, castLength);
                     } else {
@@ -15975,6 +16836,7 @@ let leafColor = '#2ecc71';
         this.updateFishingRodEffects(drawNow);
         this.updateFishingRodX(drawNow);
         this.updateFishingRodTinC(drawNow, false);
+        this.updateFishingRodChuotC(drawNow);
         const tinWorldFrozen = this.isTinTimeStopped();
         const playerCanMoveDuringFreeze = tinWorldFrozen && String(this.timeStopSource || '').includes('player');
         // Chuyển góc nhìn có ngưỡng trễ để tránh nhấp nháy ở ranh giới zoom.
@@ -15995,7 +16857,7 @@ let leafColor = '#2ecc71';
                 if (fallT >= 1) this.p.seaEntryStartedAt = 0;
             }
             const seaVerticalOffset = this.p.inFishmanShip ? FISHMAN_SHIP.floorY : (this.p.isDrivingBoat ? 1 : (atSeaForDraw ? seaFloatY - (Number(this.p.seaDepth) || 0) : 0));
-            this.pRig.root.position.set(this.p.x, (this.p.buildingHeight || 0) + seaVerticalOffset + runBounce + (Number(this.p.lamBeoHopY) || 0) + (Number(this.p.fireFruitFlightHeight) || 0) + (Number(this.p.fishingRodXFlightHeight) || 0), this.p.y);
+            this.pRig.root.position.set(this.p.x, (this.p.buildingHeight || 0) + seaVerticalOffset + runBounce + (Number(this.p.lamBeoHopY) || 0) + (Number(this.p.fireFruitFlightHeight) || 0) + (Number(this.p.fishingRodXFlightHeight) || 0) + (Number(this.p.fishingRodChuotCFlightHeight) || 0), this.p.y);
             if (this.fishingDuelLossStartedAt && this.fishingDuelLossUntil) {
                 const lossElapsed = Date.now() - this.fishingDuelLossStartedAt;
                 const downT = Math.max(0,Math.min(1,lossElapsed/760));
@@ -16014,7 +16876,10 @@ let leafColor = '#2ecc71';
                 const cutT = Math.min(1, (Date.now() - this.soloBoss.finishStartedAt) / 2600);
                 this.pRig.root.position.y = (this.p.buildingHeight || 0) + Math.sin(cutT * Math.PI) * 210;
             }
-            this.pRig.root.rotation.y = this.p.facing;
+            const chuotCVisual = this.getFishingRodChuotCVisualState(this.p.fishingRodChuotCStartedAt, drawNow, this.p.fishingRodChuotCFacingFrom, this.p.fishingRodChuotCFacingTo);
+            this.pRig.root.rotation.order = 'YXZ';
+            this.pRig.root.rotation.y = chuotCVisual.active && Number.isFinite(chuotCVisual.facing) ? chuotCVisual.facing : this.p.facing;
+            this.pRig.root.rotation.x = this.p.fishingRodEquipped && this.p.specialCharacter === 'chuot' && chuotCVisual.active ? chuotCVisual.roll : 0;
             this.pRig.shieldMesh.visible = this.p.isInvincible;
             if (this.p.isInvincible) this.pRig.shieldMesh.rotation.y += 0.05;
 
@@ -16068,14 +16933,24 @@ let leafColor = '#2ecc71';
                 fishingRodEquipped: !!this.p.fishingRodEquipped,
                 fishingActive: !!this.fishingState,
                 fishingHooked: !!(this.fishingState && this.fishingState.phase === 'catch'),
-                fishingCastLength: Number(this.p.fishingCastLength) || 135,
+                fishingCastLength: Number(this.p.fishingCastLength) || 337.5,
                 fishingRodAttackStartedAt: this.p.fishingRodAttackStartedAt || 0,
                 fishingRodZStartedAt: this.p.fishingRodZStartedAt || 0,
                 fishingRodXStartedAt: this.p.fishingRodXStartedAt || 0,
                 fishingRodTinCStartedAt: this.p.fishingRodTinCStartedAt || 0,
+                fishingRodChuotCStartedAt: this.p.fishingRodChuotCStartedAt || 0,
+                fishingRodChuotCFacingFrom: this.p.fishingRodChuotCFacingFrom,
+                fishingRodChuotCFacingTo: this.p.fishingRodChuotCFacingTo,
+                specialCharacter: this.p.specialCharacter || 'default',
                 fishingTargetWorld,
                 hakiActive: this.p.hakiActive
             });
+            // Chỉ bù tâm khi chiêu C của Chuột Béo đang chạy; vòng hiệu ứng đã
+            // được đặt tại tâm thân trước bước bù này nên không bị lệch theo chân.
+            this.applyFishingRodChuotCPivot(
+                this.pRig,
+                !!(this.p.fishingRodEquipped && this.p.specialCharacter === 'chuot' && chuotCVisual.active)
+            );
         }
         this.updateFishingRodTinC(drawNow, true);
 
@@ -16091,7 +16966,7 @@ let leafColor = '#2ecc71';
         }
         const playerFloorHeight = this.p.buildingHeight || 0;
         const playerSeaOffset = this.p.inFishmanShip ? FISHMAN_SHIP.floorY : (this.isPlayerAtSea() ? -34 - (Number(this.p.seaDepth) || 0) : 0);
-        const playerFlightOffset = Number(this.p.fireFruitFlightHeight) || 0;
+        const playerFlightOffset = (Number(this.p.fireFruitFlightHeight) || 0) + (Number(this.p.fishingRodChuotCFlightHeight) || 0);
         const insideMainHouse = this.isInsideMainHouse();
         const shipDistance = Math.hypot(this.p.x - FISHMAN_SHIP.cx, this.p.y - FISHMAN_SHIP.cz);
         const underwaterRenderActive = this.isPlayerAtSea() && Number(this.p.seaDepth || 0) > 15;
@@ -16413,7 +17288,8 @@ let leafColor = '#2ecc71';
 
             const remoteBounce = !dead && o.isMoving ? Math.abs(Math.sin(networkRenderNow * 0.028)) * 2.4 : 0;
             const remoteLayerY = o.inFishmanShip ? FISHMAN_SHIP.floorY : (o.isDrivingBoat ? 1 : (o.isAtSea ? -34 - (Number(o.seaDepth) || 0) : (o.buildingHeight || 0)));
-            rig.root.position.set(o.renderX, remoteLayerY + remoteBounce, o.renderY);
+            const remoteChuotCVisual = this.getFishingRodChuotCVisualState(o.fishingRodChuotCStartedAt, networkRenderNow, o.fishingRodChuotCFacingFrom, o.fishingRodChuotCFacingTo);
+            rig.root.position.set(o.renderX, remoteLayerY + remoteBounce + (remoteChuotCVisual.active ? remoteChuotCVisual.height : 0), o.renderY);
             if (o.fishingDuelLossStartedAt && o.fishingDuelLossUntil) {
                 const lossElapsed = networkRenderNow - o.fishingDuelLossStartedAt;
                 const downT = Math.max(0,Math.min(1,lossElapsed/760));
@@ -16421,9 +17297,17 @@ let leafColor = '#2ecc71';
                 rig.root.position.y -= 150 * (downT < 1 ? (downT*downT*(3-2*downT)) : (1-upT*upT*(3-2*upT)));
                 rig.root.rotation.z = Math.sin(Math.min(1,lossElapsed/1550)*Math.PI)*0.16;
             }
-            rig.root.rotation.y = Number.isFinite(o.renderFacing) ? o.renderFacing : (Number(o.facing) || 0);
+            rig.root.rotation.order = 'YXZ';
+            rig.root.rotation.y = remoteChuotCVisual.active && Number.isFinite(remoteChuotCVisual.facing)
+                ? remoteChuotCVisual.facing : (Number.isFinite(o.renderFacing) ? o.renderFacing : (Number(o.facing) || 0));
+            rig.root.rotation.x = o.fishingRodEquipped && o.specialCharacter === 'chuot' && remoteChuotCVisual.active ? remoteChuotCVisual.roll : 0;
             rig.root.scale.set(1, dead ? 0.72 : 1, 1);
             this.updateCharacterRig(rig, { ...o, isSwimming: !!o.isAtSea, animTime: networkRenderNow });
+            // Đồng bộ tâm xoay giữa thân cho người chơi từ xa đang dùng chiêu C.
+            this.applyFishingRodChuotCPivot(
+                rig,
+                !!(o.fishingRodEquipped && o.specialCharacter === 'chuot' && remoteChuotCVisual.active)
+            );
         }
 
         if (!tinWorldFrozen) {
