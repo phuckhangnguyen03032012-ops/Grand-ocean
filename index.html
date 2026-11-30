@@ -5596,7 +5596,16 @@ class Game {
             list.style.gridTemplateColumns = '1fr';
             list.style.gridAutoRows = 'auto';
             list.style.maxHeight = '300px';
+            const currentLanguage = this.getLanguage ? this.getLanguage() : (localStorage.getItem('grand_ocean_language') || 'vi');
             list.innerHTML = `
+                <div class="settings-card">
+                    <div style="font-size:12px;font-weight:1000;color:var(--gold);text-align:center;margin-bottom:9px;">🌐 NGÔN NGỮ / LANGUAGE</div>
+                    <div class="settings-choice-row">
+                        <button class="settings-choice-btn ${currentLanguage === 'vi' ? 'selected' : ''}" id="settings-language-vi" onclick="G.setLanguage('vi')">🇻🇳 TIẾNG VIỆT</button>
+                        <button class="settings-choice-btn ${currentLanguage === 'en' ? 'selected' : ''}" id="settings-language-en" onclick="G.setLanguage('en')">🇬🇧 ENGLISH</button>
+                    </div>
+                    <p class="settings-help">Mặc định là tiếng Việt. English sẽ dịch giao diện và nội dung trong game; tên NPC và màn hình chọn nhân vật đầu game được giữ nguyên.</p>
+                </div>
                 <div class="settings-card">
                     <div style="font-size:12px;font-weight:1000;color:var(--gold);text-align:center;margin-bottom:9px;">⚙️ ĐIỀU KHIỂN GAME</div>
                     <div class="settings-action-grid">
@@ -17367,7 +17376,540 @@ let leafColor = '#2ecc71';
     drawMap() { this.mctx.fillStyle="#0c2461"; this.mctx.fillRect(0,0,100,100); DB.ISLANDS.forEach(is => { this.mctx.fillStyle=is.mc; this.mctx.fillRect(50+(is.x-this.p.x)*0.005, 50+(is.y-this.p.y)*0.005, is.w*0.005, is.h*0.005); }); this.mctx.fillStyle=CITY_ISLAND.mc; this.mctx.fillRect(50+(CITY_ISLAND.x-this.p.x)*0.005, 50+(CITY_ISLAND.y-this.p.y)*0.005, CITY_ISLAND.w*0.005, CITY_ISLAND.h*0.005); this.mctx.fillStyle=RAT_TERRITORY.mc; this.mctx.fillRect(50+(RAT_TERRITORY.x-this.p.x)*0.005, 50+(RAT_TERRITORY.y-this.p.y)*0.005, RAT_TERRITORY.w*0.005, RAT_TERRITORY.h*0.005); this.mctx.beginPath(); this.mctx.arc(50, 50, 4, 0, Math.PI * 2); this.mctx.fillStyle = "#f1c40f"; this.mctx.fill(); }
     loop() { if(this.isRunning) { this.update(); this.draw(); requestAnimationFrame(()=>this.loop()); } }
 }
+
+/* Hệ thống ngôn ngữ Việt/Anh: mặc định tiếng Việt, dịch các nội dung DOM
+   được tạo cả sau khi vào game; giữ nguyên tên NPC và màn hình chọn nhân vật. */
+Game.prototype.getLanguage = function() {
+    return localStorage.getItem('grand_ocean_language') === 'en' ? 'en' : 'vi';
+};
+Game.prototype.initLanguageSystem = function() {
+    this._goLanguageOriginalText = new WeakMap();
+    this._goLanguageLastText = new WeakMap();
+    this._goLanguageOriginalAttrs = new WeakMap();
+    this._goLanguageLastAttrs = new WeakMap();
+    this._goLanguageMap = {"Nhập tên của bạn...":"Enter your name...","Bật/tắt bằng nút này hoặc phím Shift":"Toggle with this button or the Shift key","Nhập 4 số của bạn bè...":"Enter your friend's 4-digit code...","Cần điều khiển di chuyển":"Movement controls","Ô Kiếm (phím 2)":"Sword slot (key 2)","Cửa hàng thuốc Huy Huy":"Huy Huy's Medicine Shop","Không có buff":"No buff","Người chơi":"Player","Đã kết nối":"Connected","Đang kết nối máy chủ...":"Connecting to server...","ĐANG VÀO...":"JOINING...","Bạn":"You","Người chơi khác":"Other player","Đã chọn: ":"Selected: ","ÁP DỤNG NHÂN VẬT":"APPLY CHARACTER","XÁC ĐỊNH – VÀO GAME":"CONFIRM – ENTER GAME","Nhân vật mặc định":"Default character","Ngoại hình người chơi gốc của GRAND OCEAN.":"The original GRAND OCEAN player appearance.","Sử dụng tông màu trang phục và gương mặt NPC Long Bá Khí.":"Uses the outfit colors and face of NPC Long Bá Khí.","Sử dụng giáp kim loại, chi tiết robot và gương mặt NPC Huy Huy Robot.":"Uses metal armor, robot details, and the face of NPC Huy Huy Robot.","Sử dụng dáng người và gương mặt NPC Lâm Béo.":"Uses the build and face of NPC Lâm Béo.","Sử dụng tông màu và gương mặt NPC Chuột Béo.":"Uses the colors and face of NPC Chuột Béo.","Sử dụng tông màu và gương mặt NPC Kiệt Lặc.":"Uses the colors and face of NPC Kiệt Lặc.","Sử dụng gương mặt và kiểu tóc của NPC Tin12345khang.":"Uses the face and hairstyle of NPC Tin12345khang.","Sử dụng gương mặt và vóc dáng của NPC Gia Béo.":"Uses the face and build of NPC Gia Béo.","⚙️ ĐIỀU KHIỂN GAME":"⚙️ GAME CONTROLS","⚔️ PVP: TẮT":"⚔️ PVP: OFF","⚔️ PVP: BẬT":"⚔️ PVP: ON","🎯 SHIFT LOCK: TẮT":"🎯 SHIFT LOCK: OFF","🎯 SHIFT LOCK: BẬT":"🎯 SHIFT LOCK: ON","🔗 KẾT NỐI (MP)":"🔗 CONNECT (MP)","🔗 ĐÓNG KẾT NỐI":"🔗 DISCONNECT","🧍 CHỌN NHÂN VẬT":"🧍 CHANGE CHARACTER","🚀 TỐI ƯU HIỆU NĂNG":"🚀 PERFORMANCE OPTIMIZATION","HIỆU NĂNG: TẮT":"PERFORMANCE: OFF","HIỆU NĂNG: BẬT ✓":"PERFORMANCE: ON ✓","TẮT: giữ đồ họa và cách hoạt động như bản gốc. BẬT: dùng chung tài nguyên hiệu ứng/đạn, gộp texture nhãn cá và ẩn các đảo ở xa để giảm tải dựng hình.":"OFF: keep the original graphics and behavior. ON: share effect/projectile resources, combine fish-label textures, and hide distant islands to reduce rendering load.","🎮 ĐIỀU KHIỂN ĐIỆN THOẠI":"🎮 MOBILE CONTROLS","1. NÚT MẶC ĐỊNH":"1. DEFAULT BUTTONS","2. JOYSTICK TRÒN":"2. CIRCULAR JOYSTICK","Nút mặc định giữ cụm 4 hướng như hiện tại. Joystick tròn cho phép kéo cần theo mọi hướng để di chuyển linh hoạt hơn.":"Default buttons keep the current four-direction pad. The circular joystick lets you move in any direction.","🎥 ĐỘ NHẠY CAMERA":"🎥 CAMERA SENSITIVITY","Kéo sang phải để camera xoay nhanh hơn, kéo sang trái để xoay chậm và chính xác hơn.":"Drag right for faster camera rotation, or left for slower, more precise rotation.","🧭 HIỂN THỊ VÀ BẢN ĐỒ":"🧭 DISPLAY & MAP","📊 THANH FPS: TẮT":"📊 FPS METER: OFF","📊 THANH FPS: BẬT":"📊 FPS METER: ON","🗺️ HUD THOÁNG: TẮT":"🗺️ CLEAR HUD: OFF","🗺️ HUD THOÁNG: BẬT":"🗺️ CLEAR HUD: ON","HUD thoáng đưa mini-map ra khỏi vùng nút hành động và giữ thanh máu ở góc trái để hạn chế giao diện che thông tin.":"Clear HUD moves the mini-map away from the action buttons and keeps the health bar at the upper-left to reduce overlap.","Đã bật cần điều khiển tròn.":"Circular joystick enabled.","Đã khôi phục cụm nút di chuyển mặc định.":"Default movement buttons restored.","Đã bật thanh đo FPS.":"FPS meter enabled.","Đã tắt thanh đo FPS.":"FPS meter disabled.","Đã bật bố cục HUD thoáng.":"Clear HUD layout enabled.","Đã trả HUD về vị trí mặc định.":"HUD layout restored to default.","ĐÃ BẬT TỐI ƯU HIỆU NĂNG!":"PERFORMANCE OPTIMIZATION ENABLED!","ĐÃ TẮT TỐI ƯU — ĐỒ HỌA TRỞ VỀ NHƯ BẢN GỐC.":"OPTIMIZATION DISABLED — GRAPHICS RESTORED TO ORIGINAL.","Bạn có thể tấn công và bị người bật PvP tấn công.":"You can attack and be attacked by other players who have PvP enabled.","ĐÃ BẬT PVP! Bạn có thể tấn công và bị người bật PvP tấn công.":"PVP ENABLED! You can attack and be attacked by other players who have PvP enabled.","ĐÃ TẮT PVP! Bạn đang ở trạng thái an toàn.":"PVP DISABLED! You are now safe.","⚠️ Hãy nhập đúng mã phòng gồm 4 chữ số.":"⚠️ Enter a valid 4-digit room code.","⏳ Đang kết nối tới phòng ":"⏳ Connecting to room ","Chủ phòng (Đồng bộ quái)":"Host (Monster sync)","Thành viên":"Member","Vai trò: ":"Role: ","Trạng thái: ":"Status: ","Trong phòng: ":"In room: "," người":" players","🔗 Có người chơi mới tham gia phòng!":"🔗 A new player has joined the room!","👑 Bạn đã trở thành Chủ phòng mới!":"👑 You are now the new room host!","🖥️ THOÁT FULLSCREEN":"🖥️ EXIT FULLSCREEN","🎁 NHẬP CODE":"🎁 REDEEM CODE","Nhập code tại đây...":"Enter code here...","XÁC NHẬN NHẬN CODE":"REDEEM CODE","RESET CODE":"RESET CODES","♻️ TÁI SINH":"♻️ REBIRTH","Tái sinh sẽ xóa toàn bộ cấp độ, chỉ số, võ, kiếm, vật phẩm và tiến trình nhân vật.":"Rebirth will erase all levels, stats, combat styles, swords, items, and character progress.","Hệ số EXP hiện tại: x":"Current EXP multiplier: x","Đã sử dụng ":"Redeemed ","/15 mã":" / 15 codes","THÔNG BÁO":"NOTICE","ĐÓNG":"CLOSE","XÁC NHẬN":"CONFIRM","NHẬP CODE":"REDEEM CODE","Vui lòng nhập code!":"Please enter a code!","CODE KHÔNG HỢP LỆ":"INVALID CODE","Mã bạn vừa nhập không hợp lệ. Hãy kiểm tra lại code.":"The code you entered is invalid. Please check it and try again.","CODE ĐÃ SỬ DỤNG":"CODE ALREADY USED","Mã này đã được nhập trước đó.":"This code has already been redeemed.","NHẬN CODE THÀNH CÔNG":"CODE REDEEMED","CODE ĐẶC BIỆT ĐÃ KÍCH HOẠT":"SPECIAL CODE ACTIVATED","CHƯA CÓ CODE":"NO CODES","Chưa có code nào cần reset!":"There are no codes to reset!","XÁC NHẬN RESET CODE":"CONFIRM CODE RESET","Bạn có chắc muốn reset tất cả code đã nhập?  EXP sẽ trở về x1 và các chỉ số do code đặc biệt thay đổi sẽ được khôi phục như trước khi nhập code.":"Are you sure you want to reset all redeemed codes? EXP will return to x1 and stats changed by special codes will be restored.","RESET CODE THÀNH CÔNG":"CODES RESET SUCCESSFULLY","Tất cả code đã được đặt lại. EXP trở về x1 và chỉ số đã được khôi phục.":"All codes have been reset. EXP is back to x1 and your stats have been restored.","⚠️ XÁC NHẬN TÁI SINH":"⚠️ CONFIRM REBIRTH","TÁI SINH THÀNH CÔNG":"REBIRTH COMPLETE","Nhân vật đã trở về cấp 1. Toàn bộ nhiệm vụ đã được đặt lại: cầu dao OFF, 4 dây chưa nối, pin 0%, nhiệm vụ săn Boss và các nhiệm vụ khác đều có thể bắt đầu lại.":"Your character is back at level 1. All quests have been reset: breaker OFF, four wires disconnected, battery at 0%, and all boss and other quests can be started again.","🎣 Bạn chưa sở hữu Cần Câu Cơ Bản!":"🎣 You don't own the Basic Fishing Rod!","🎣 Đã trang bị Cần Câu Cơ Bản vào ô 2!":"🎣 Basic Fishing Rod equipped in slot 2!","Võ Cơ Bản":"Basic Combat","Võ Điện":"Electric Combat","Võ Người Cá":"Fishman Combat","Võ Máu Lâm Béo":"Lâm Béo Blood Combat","Võ Tin12345khang":"Tin12345khang Combat","Kiếm Kiến Lửa":"Fire Ant Sword","Siêu Kiếm Mythic":"Mythic Greatsword","Cây Triệu Hồi":"Summoning Staff","ĐANG TRANG BỊ CẦN CÂU":"FISHING ROD EQUIPPED","TRANG BỊ CẦN CÂU":"EQUIP FISHING ROD","ĐANG TRANG BỊ":"EQUIPPED","TRANG BỊ":"EQUIP","ĐANG DÙNG":"IN USE","DÙNG THUỐC":"USE MEDICINE","THUYỀN ĐÃ SỞ HỮU":"BOAT OWNED","CÁ ĐÃ CÂU ĐƯỢC":"FISH CAUGHT","VẬT PHẨM NHIỆM VỤ":"QUEST ITEM","KHÔNG THỂ SỬ DỤNG":"CANNOT USE","Thuốc hồi máu":"Health Potion","Thuốc nhìn trong bóng tối":"Night Vision Potion","Thuốc hồi phục sinh lực. Mỗi bình hồi 50% máu tối đa của nhân vật.":"Restores health. Each potion restores 50% of your character's maximum HP.","Cần Câu Cơ Bản":"Basic Fishing Rod","Cần câu cơ bản. Có thể câu khi đứng sát bờ hướng ra biển hoặc khi lặn dưới biển; chờ khoảng 5 giây để Cá Kiệt Lặc cắn câu.":"A basic fishing rod. Fish near the shore facing the sea or underwater; wait about 5 seconds for a fish to bite.","Thuyền Buồm":"Sailboat","Thuyền buồm giúp di chuyển trên mặt biển nhanh gấp 1,5 lần tốc độ đi bộ. Không thể chạy lên đất liền.":"The sailboat travels across the sea 1.5 times faster than walking. It cannot move onto land.","Thuyền Động Cơ":"Motorboat","Thuyền động cơ giúp di chuyển trên mặt biển nhanh gấp 3 lần tốc độ đi bộ. Tốc độ này không cộng dồn với tốc độ Tộc Cá.":"The motorboat travels across the sea 3 times faster than walking. This speed does not stack with Fishman race speed.","Cá Chuột Béo":"Chuột Béo Fish","Cá câu được bằng Cần Câu Cơ Bản. Mỗi loại cá có HP và đặc điểm riêng.":"A fish caught with the Basic Fishing Rod. Each fish has its own HP and traits.","Tăng độ sáng khung cảnh lên 33% trong 10 phút khi trời tối trên bờ hoặc khi ở dưới nước.":"Increases scene brightness by 33% for 10 minutes at night on land or underwater.","Nguyên liệu Mythic quý hiếm dùng để chế tạo Siêu Kiếm Mythic. Đây không phải trái năng lực.":"A rare Mythic material used to craft the Mythic Greatsword. This is not a Devil Fruit.","Vật phẩm nhiệm vụ hoặc nguyên liệu. Hiện chưa có chức năng sử dụng trực tiếp.":"A quest item or material. It cannot currently be used directly.","❤️ Máu của bạn đang đầy!":"❤️ Your HP is already full!","❤️ Đã dùng thuốc hồi máu: +50% HP tối đa!":"❤️ Health Potion used: +50% maximum HP!","🌙 Đã dùng thuốc nhìn trong bóng tối: tăng sáng 10 phút!":"🌙 Night Vision Potion used: brightness increased for 10 minutes!","Vật phẩm này chưa thể sử dụng.":"This item cannot be used yet.","Thuốc & Trái":"Potions & Fruits","Chọn một vật phẩm":"Select an item","Thông tin, chức năng và cách sử dụng sẽ hiển thị tại đây.":"Item details, function, and usage will appear here.","TRANG BỊ / SỬ DỤNG":"EQUIP / USE","ĐÓNG CHI TIẾT":"CLOSE DETAILS","ĐANG CẤT":"STOWED","🎣 Chỉ dùng Z khi cá đã cắn câu!":"🎣 Z can only be used after a fish bites!","🎣 Chỉ dùng X khi cá đã cắn câu!":"🎣 X can only be used after a fish bites!","🎣 Bát Quái Cần C chỉ dùng được khi cá đã cắn câu!":"🎣 Bagua Fishing Rod C can only be used after a fish bites!","🐭 Cần C đặc biệt của Chuột Béo chỉ dùng được khi cá đã cắn câu!":"🐭 Chuột Béo's special C skill can only be used after a fish bites!","🎣 Bạn chưa có Cần Câu Cơ Bản. Hãy mua ở Gia Béo!":"🎣 You don't own the Basic Fishing Rod. Buy one from Gia Béo!","🎣 Hãy mở Hành Trang → Kiếm và nhấn Cần Câu Cơ Bản để trang bị trước!":"🎣 Open Inventory → Sword and select the Basic Fishing Rod to equip it first!","🌊 Hãy đứng sát mép bờ hoặc lặn sâu, rồi quay mặt về phía vùng nước để thả cần!":"🌊 Stand near the shore or dive underwater, then face the water to cast your line!","🎣 Đã ném dây câu từ bờ xuống nước! Chờ khoảng 5 giây để cá cắn câu.":"🎣 Cast your line from shore! Wait about 5 seconds for a fish to bite.","🎣 Đã thả cần dưới biển! Chờ khoảng 5 giây để cá cắn câu.":"🎣 Cast your line underwater! Wait about 5 seconds for a fish to bite.","🎣 Đã thu cần câu.":"🎣 Rod reeled in.","🎣 Đã thu cần vì bạn rời khỏi vị trí câu hoặc dây câu không còn ở dưới nước.":"🎣 Rod reeled in because you left the fishing spot or your line is no longer underwater.","🐟 Cá Kiệt Lặc đã cắn câu! HP ":"🐟 Cá Kiệt Lặc has bitten! HP ","🐭 CÁ CHUỘT BÉO ĐÃ CẮN CÂU! Tỉ lệ xuất hiện 30% · HP ":"🐭 CHUỘT BÉO FISH BIT! 30% chance · HP ","🌊 Cá đang lặn! Phá máu ảo trước · còn ":"🌊 The fish is diving! Break its shield first · ","🐭 Cá đang ở trên mặt nước! Có thể đánh · lặn tiếp sau ":"🐭 The fish is at the surface! Attack now · dives again in ","⚔️ So tài! Ai gây nhiều sát thương hơn sẽ giành được cá.":"⚔️ Fishing duel! The player who deals more damage wins the fish.","Nhấn ATK để vung cần và gây sát thương":"Press ATK to swing the rod and deal damage","⚔️ SO TÀI CÂU CÁ BẮT ĐẦU! Hai người cùng đánh con cá, ai gây nhiều sát thương hơn sẽ thắng.":"⚔️ FISHING DUEL STARTED! Both players attack the fish; whoever deals more damage wins.","🎣 Bạn đã chọn câu cá bình thường.":"🎣 You chose normal fishing.","⚔️ Bạn đã đồng ý so tài. Đang chờ người kia xác nhận và cá cắn câu...":"⚔️ You accepted the duel. Waiting for the other player to confirm and for a fish to bite...","⚔️ ĐỐI THỦ ĐÃ ĐỒNG Ý! BẮT ĐẦU SO TÀI CÂU CÁ!":"⚔️ OPPONENT ACCEPTED! FISHING DUEL STARTED!","🏆 BẠN THẮNG SO TÀI! Bạn gây ":"🏆 YOU WON THE DUEL! You dealt "," sát thương và giành được cá!":" damage and won the fish!","🏆 Đối thủ đã thu cần giữa trận. Bạn thắng và nhận được cá!":"🏆 Your opponent reeled in during the match. You win the fish!","🌊 Hãy chạm mặt nước ngoài biển để bắt đầu lặn!":"🌊 Touch the sea surface to start diving!","⬆️ Bạn đang ngoi lên mặt nước!":"⬆️ You are surfacing!","🌊 Bạn đã lặn xuống biển sâu! Giữ E để lặn sâu hơn.":"🌊 You have dived into the deep sea! Hold E to dive deeper.","⬆️ LÊN MẶT NƯỚC":"⬆️ SURFACE","🌊 LẶN XUỐNG":"🌊 DIVE","ĐỘ SÂU: ":"DEPTH: "," • ĐÁY BIỂN":" • SEABED","✨ CẤP ĐỘ MỚI: ":"✨ LEVEL UP: ","💨 Dash đang hồi chiêu!":"💨 Dash is recharging!","💨 LƯỚT TỚI!":"💨 DASH!","Nhấn Q hoặc nút này để rời thuyền":"Press Q or this button to leave the boat","RỜI THUYỀN Q":"LEAVE BOAT Q","Nhấn Q trên máy tính hoặc nút DASH để lướt":"Press Q on PC or the DASH button to dash","💬 NHẤN VÀO ĐỂ NÓI CHUYỆN":"💬 TAP TO TALK","🪑 NHẤN ĐỂ NGỒI THUYỀN":"🪑 TAP TO BOARD","⚡ NHẤN VÀO ĐỂ THAO TÁC":"⚡ TAP TO INTERACT","Ngồi vào thuyền":"Board the boat","Thao tác nhiệm vụ":"Quest interaction","🛶 Bạn chưa sở hữu thuyền. Hãy mua ở Gia Béo!":"🛶 You don't own a boat. Buy one from Gia Béo!","⚓ Hãy ngoi lên mặt nước trước khi ngồi vào thuyền!":"⚓ Surface before boarding the boat!","🛶 Hãy đến gần thuyền để nhấn nút NGỒI THUYỀN nổi như NPC!":"🛶 Move near the boat and press the BOARD button that appears!","🚤 Đã ngồi lên thuyền động cơ! Dùng nút di chuyển để lái, nhấn Q để rời thuyền.":"🚤 You boarded the motorboat! Use movement controls to steer; press Q to leave.","⛵ Đã ngồi lên thuyền buồm! Dùng nút di chuyển để lái, nhấn Q để rời thuyền.":"⛵ You boarded the sailboat! Use movement controls to steer; press Q to leave.","🛶 Đã rời ghế lái. Thuyền vẫn neo tại vị trí này.":"🛶 You left the helm. The boat remains here.","🧪 Ê MÀY MUA THUỐC KHÔNG?":"🧪 HEY, WANT TO BUY MEDICINE?","🐚 Mày không đủ 1 Sò để mua thuốc!":"🐚 You don't have enough shells to buy medicine!","Mỗi bình hồi 50% máu tối đa.":"Each potion restores 50% of maximum HP.","Mỗi bình tăng độ sáng 33% trong 10 phút khi trời tối trên bờ hoặc dưới nước.":"Each potion increases brightness by 33% for 10 minutes at night on land or underwater.","🤖 Đã mua 3 bình ":"🤖 Purchased 3 bottles of ","ĐƯA":"GIVE","KHÔNG":"NO","QUAY LẠI":"BACK","1. CÓ":"1. YES","2. BỎ QUA":"2. SKIP","LONG BẢO VỆ":"LONG GUARD","ĐÁNH THƯỜNG":"BASIC ATTACK","CHIÊU Z":"Z SKILL","CHIÊU Y":"Y SKILL","⚔ ĐÒN KẾT LIỄU!":"⚔ FINISHING BLOW!","⚔ Bạn đã chém đôi Lâm Béo!":"⚔ You defeated Lâm Béo!","Không tìm thấy NPC Lâm Béo!":"NPC Lâm Béo not found!","Không có mục tiêu trong tầm lao tới!":"No target in dash range!","Đã tải lại hành trình cũ!":"Previous progress loaded!","Hành Trang":"Inventory","Hành trang":"Inventory","Vật phẩm":"Items","Kiếm":"Sword","Cài đặt":"Settings","Code":"Code","Đóng":"Close","BẮT ĐẦU":"START","CHƠI":"PLAY","Máu":"HP","Năng lượng":"Energy","Cấp độ":"Level","EXP":"EXP","Vàng":"Gold","Điểm chỉ số":"Stat points","Sức mạnh":"Strength","Phòng thủ":"Defense","Sát thương":"Damage"," nhiệm vụ":" quests","NHIỆM VỤ":"QUESTS","Nhiệm vụ":"Quest","HOÀN THÀNH NHIỆM VỤ!":"QUEST COMPLETED!","ĐÃ HOÀN THÀNH":"COMPLETED","CHƯA HOÀN THÀNH":"NOT COMPLETED","Đang thực hiện":"In progress","Đảo Khởi Nguyên":"Origin Island","Đảo Núi Lửa":"Volcano Island","Đảo Sa Mạc":"Desert Island","Đảo Băng":"Ice Island","Đảo U Minh":"Dark Island","Đảo Thiên Đường":"Heaven Island","Đảo Thần Thoại":"Mythic Island","Đảo Trung Tâm":"Central Island","Lãnh Thổ Chuột":"Rat Territory","Tàu Người Cá":"Fishman Ship","⚓ Bạn đã vào khoang khô của Tàu Người Cá!":"⚓ You entered the dry compartment of the Fishman Ship!","🌊 Bạn đã ra khỏi tàu và trở lại biển sâu!":"🌊 You left the ship and returned to the deep sea!","🔒 Bạn phải hoàn thành bí ẩn Đảo Trung Tâm trước khi dịch chuyển!":"🔒 Complete the Central Island mystery before teleporting!","🛶 Đã ngồi lên thuyền":"🛶 Boarded the boat","📍 Đã lưu điểm hồi sinh tại ":"📍 Respawn point saved at ","Yêu cầu: Cấp ":"Required level: ","Thành phố tự do • Không yêu cầu cấp độ":"Free city • No level requirement","Lãnh địa bí mật • Kích thước bằng Đảo Thần Thoại":"Secret territory • Same size as Mythic Island","💀 HỒI SINH ":"💀 RESPAWN ","🛡️ AN TOÀN":"🛡️ SAFE","ĐANG CÂU":"FISHING","CHUỘT BÉO":"CHUỘT BÉO","KIỆT LẶC":"KIỆT LẶC","🎣 Cần câu đang được trang bị ở ô Cần Câu (phím 2)!":"🎣 The fishing rod is equipped in the Fishing Rod slot (key 2)!","Vũ khí này đã được trang bị sẵn!":"This weapon is already equipped!","⚔️ Đã trang bị ":"⚔️ Equipped "," vào ô Kiếm!":" in the Sword slot!"," vào ô Võ!":" in the Combat slot!","🌟 Hoàn thành nhiệm vụ săn Boss cùng tổ đội! Nhận 1 🐚 Sò.":"🌟 Team boss-hunt quest completed! You received 1 🐚 Shell.","🐀 Đã hạ một Chuột Vệ Binh!":"🐀 You defeated a Rat Guard!","🐀 Đã hạ Chuột Vệ Binh của Long Bá Khí!":"🐀 You defeated Long Bá Khí's Rat Guard!","⚔ Boss đặc biệt đã được triệu hồi trong phòng — hãy đến hỗ trợ đồng đội!":"⚔ A special Boss has been summoned in the room — help your teammates!","🤝 Đã mở trận Boss chung! Người trong phòng có thể cùng tham chiến.":"🤝 Shared Boss battle opened! Everyone in the room can join.","Bạn đã bị ":"You were defeated by "," trong PvP!":" in PvP!","Không thể mở bảng xác nhận trong game.":"Unable to open the in-game confirmation panel.","🎣 Đã cất cần câu. Ô 2 vẫn giữ cần câu; nhấn 2 lần nữa để cầm lại hoặc chọn kiếm trong Hành Trang.":"🎣 Fishing rod stowed. Slot 2 remains assigned to it; press 2 again to re-equip it or choose a sword in Inventory.","🎣 Đã cầm lại Cần Câu Cơ Bản!":"🎣 Basic Fishing Rod re-equipped!","🔥 ĐÃ TRANG BỊ TRÁI LỬA! Z/X/C/F ĐÃ MỞ.":"🔥 FIRE FRUIT EQUIPPED! Z/X/C/F UNLOCKED.","🔥 ĐÃ CẤT TRÁI LỬA.":"🔥 FIRE FRUIT STOWED.","🔥 Hãy trang bị Trái Lửa ở ô số 3 trước!":"🔥 Equip the Fire Fruit in slot 3 first!","🔥 ĐÃ TẮT BAY TRÁI LỬA!":"🔥 FIRE FRUIT FLIGHT DISABLED!","🔥 TRÁI LỬA F: BAY LÊN TRỜI! Nhấn F lần nữa để hạ xuống.":"🔥 FIRE FRUIT F: FLY INTO THE SKY! Press F again to descend.","☯ BÁT QUÁI CẦN C! Xoay 5 giây, sau đó nhân vật và 2 phân thân cùng giáng xuống, mỗi cú gây 200 sát thương!":"☯ BAGUA FISHING ROD C! Spin for 5 seconds, then the character and 2 clones slam down, each hit dealing 200 damage!","☯ BÁT QUÁI GIÁNG THẾ! Đòn chính và mỗi phân thân gây 200 sát thương!":"☯ BAGUA DESCENT! The main strike and each clone deal 200 damage!","🐭 CHUỘT BÉO – CẦN C HOÀNG KIM! Lấy đà, xoáy trên không 3 giây rồi giáng lửa vàng!":"🐭 CHUỘT BÉO – GOLDEN ROD C! Wind up, spin in the air for 3 seconds, then slam down with golden flames!","🎣 CẦN CÂU X: Bay lên, xoay riêng cần câu cực nhanh trong 3 giây!":"🎣 FISHING ROD X: Leap into the air and spin the rod rapidly for 3 seconds!","🎣 CẦN CÂU Z gây 100 sát thương! Cá còn ":"🎣 FISHING ROD Z deals 100 damage! Fish HP remaining: ","🐭 CẦN C CHUỘT BÉO: Đòn mở màn gây 50 sát thương! Cá còn ":"🐭 CHUỘT BÉO ROD C: Opening hit deals 50 damage! Fish HP remaining: ","🐭 CẦN C CHUỘT BÉO: Cú giáng cuối gây 200 sát thương! Cá còn ":"🐭 CHUỘT BÉO ROD C: Final slam deals 200 damage! Fish HP remaining: ","🌟 PHÁN QUYẾT MYTHIC !!!":"🌟 MYTHIC JUDGMENT!!!","💥 ĐÃ PHÁ VỠ MÁU ẢO! Cá Chuột Béo trồi lên mặt nước; sau 10 giây trên mặt nước nó mới có thể lặn tiếp.":"💥 SHIELD BROKEN! Chuột Béo Fish surfaced; it can dive again after 10 seconds at the surface.","🔒 Hãy hoàn thành nhiệm vụ khôi phục điện trước khi dùng người vận chuyển!":"🔒 Complete the power restoration quest before using the transporter!","Ê MÀY MUA THUỐC KHÔNG?":"HEY, WANT TO BUY MEDICINE?","Muốn đánh các Boss đặc biệt với ":"Want to fight special Bosses with "," sát thương không?":" damage?","Chip điện tử đang có: ":"Electronic chips owned: ","Bạn đang có: ":"You have: ","Bạn nhận được ":"You received "," Tổng số sao hiện tại: ":" Total stars: "," Tổng số hiện tại: ":" Total amount: "," mã":" codes","📱 Điện Thoại Lâm Béo":"📱 Lâm Béo Phone","🐚 Sò":"🐚 Shells","🧪 Thuốc hồi máu":"🧪 Health Potion","🧪 Thuốc nhìn trong bóng tối":"🧪 Night Vision Potion","🗺️ BẢN ĐỒ":"🗺️ MAP","⚔️ PVP":"⚔️ PVP","FULLSCREEN":"FULLSCREEN","SHIFT LOCK":"SHIFT LOCK","VÀO CHƠI":"PLAY","CHỌN NHÂN VẬT":"CHOOSE CHARACTER","HÀNH TRANG":"INVENTORY","Thuốc, Trái & Cá":"Potions, Fruits & Fish","Items":"Items","Melee":"Melee","ĐIỂM: ":"POINTS: ","TẨY ĐIỂM (RESET)":"RESET STATS","🤖 CỬA HÀNG THUỐC HUY HUY":"🤖 HUY HUY'S MEDICINE SHOP","Chọn thuốc muốn mua. Mỗi lần mua tốn ":"Choose a potion to buy. Each purchase costs "," và nhận 3 bình.":" and gives you 3 bottles.","Nhận 3 bình. Mỗi bình hồi 50% máu tối đa.":"Receive 3 bottles. Each restores 50% of maximum HP.","Nhận 3 bình. Mỗi bình tăng độ sáng 33% trên bờ lúc trời tối và dưới nước trong 10 phút.":"Receive 3 bottles. Each increases brightness by 33% at night on land and underwater for 10 minutes.","MUA 3 BÌNH — 1 🐚 SÒ":"BUY 3 BOTTLES — 1 🐚 SHELL","🧪 CỬA HÀNG":"🧪 SHOP","Đã mua 3 bình ":"Purchased 3 bottles of ","THÔNG TIN":"INFORMATION","ĐÃ SỞ HỮU":"OWNED","ĐANG CÓ":"CURRENTLY OWNED","ĐANG CHỜ":"WAITING","ĐANG LẶN":"DIVING","ĐANG Ở TRÊN MẶT NƯỚC":"AT THE SURFACE","ĐÃ HẠ GỤC":"DEFEATED","Đã hạ Boss ":"Boss defeated: ","🏆 Đã hạ Boss ":"🏆 Boss defeated: ","🎁 Nhận: ":"🎁 Received: ","Bạn đã mất kết nối.":"You have disconnected."," đã mất kết nối.":" has disconnected.","Không thể tạo bản sao Boss chung:":"Unable to create shared Boss clone:","Không tìm thấy NPC ":"NPC not found: ","Không tải được ảnh ":"Unable to load image ","Đã mở cấp độ tối đa, vàng và điểm chỉ số tối đa. HP vẫn hữu hạn theo VIT/tộc, có thể bị quái và boss hạ gục.":"Maximum level, gold, and stat points unlocked. HP remains limited by VIT/race, and monsters or bosses can still defeat you.","Đã trang bị ":"Equipped ","Đã cất ":"Stowed ","Bạn đã ":"You have ","Đã dịch chuyển tới ":"Teleported to ","⏳ Hãy đợi hoạt ảnh chiêu cần câu kết thúc rồi đổi nhân vật!":"⏳ Wait for the fishing-rod skill animation to finish before changing characters!","🧍 Đã đổi nhân vật thành ":"🧍 Character changed to ","SHIFT LOCK: BẬT":"SHIFT LOCK: ON","SHIFT LOCK: TẮT":"SHIFT LOCK: OFF","Không khóa được con trỏ; giữ chuột phải để xoay camera.":"Unable to lock the pointer; hold the right mouse button to rotate the camera.","Giữ chuột phải để xoay camera khi Shift Lock bật.":"Hold the right mouse button to rotate the camera while Shift Lock is enabled.","🎣 Đối thủ đã chọn câu cá bình thường.":"🎣 Your opponent chose normal fishing.","Bạn đã đóng băng thời gian trong ":"You froze time for "," giây!":" seconds!","Không có mục tiêu để bàn tay huyết tóm lấy!":"No target for the blood hand to grab!","🐭 Đã hạ Chuột Vệ Binh của Long Bá Khí!":"🐭 You defeated Long Bá Khí's Rat Guard!","Bạn đã đồng ý so tài.":"You agreed to the duel.","Đang chờ người kia xác nhận và cá cắn câu...":"Waiting for the other player to confirm and for a fish to bite...","Nhấn ATK để giật cần.":"Press ATK to pull the rod.","Đối thủ":"Opponent","BẠN":"YOU","ĐỐI THỦ":"OPPONENT","Cấp":"Level","Tộc":"Race","Điểm":"Points","NGÔN NGỮ / LANGUAGE":"LANGUAGE","Mặc định là tiếng Việt. English sẽ dịch giao diện và nội dung trong game; tên NPC và màn hình chọn nhân vật đầu game được giữ nguyên.":"Vietnamese is the default. English translates the interface and in-game text; NPC names and the opening character-selection screen stay unchanged.","Cửa đã mở. Khoang trong ở ngay phía sau tao.":"The door is open. The inner compartment is just behind me.","BỎ QUA":"SKIP","1. MỞ CỬA":"1. OPEN DOOR","ĐÃ HIỂU":"GOT IT","Cửa khoang trong đã được mở!":"The inner compartment door has been opened!","• Ngươi còn thiếu cấp độ, cần Lv.450.":"• Your level is too low. Required: Lv. 450.","• Ngươi chưa đủ 5.000.000.000 G.":"• You don't have enough 5,000,000,000 G.","🔓 Đã nộp 5.000.000.000 G và mở cửa phần 2!":"🔓 Paid 5,000,000,000 G and opened section 2!","chào a muốn gì không":"Hey, what do you need?","3. SOLO VỚI E":"3. FIGHT ME SOLO","Anh đã đổi Võ Máu rồi. Võ này đã nằm trong mục Võ của hành trang.":"You have exchanged for Blood Combat. It is now in the Combat tab of your Inventory.","Muốn học Võ Máu phải có ":"You need "," Điện Thoại Lâm Béo.":" Lâm Béo Phones to learn Blood Combat.","Anh đang có: ":"You currently have: ","🩸 Đã đổi 5 Điện Thoại Lâm Béo lấy Võ Máu!":"🩸 Exchanged 5 Lâm Béo Phones for Blood Combat!","Muốn thử sức trong trận solo hoặc học võ của ta không?":"Want to test yourself in a solo fight or learn my combat style?","1. SOLO KHÔNG KID":"1. SOLO FIGHT","🥊 Bạn đã học Võ Tin12345khang rồi!":"🥊 You have already learned Tin12345khang Combat!","⚠️ Cần 2 ⭐ Ngôi sao và 5 🐚 Sò để học Võ Tin12345khang. Hiện có ":"⚠️ You need 2 ⭐ Stars and 5 🐚 Shells to learn Tin12345khang Combat. You currently have "," ⭐ và ":" ⭐ and ","🥊 Đã mua Võ Tin12345khang! Nhấn ô 1 để trang bị.":"🥊 Purchased Tin12345khang Combat! Press slot 1 to equip it.","SOLO KHÔNG THẰNG KID":"SOLO FIGHT","ĐÃ HỌC VÕ NGƯỜI CÁ!":"FISHMAN COMBAT LEARNED!","🌊 Đã đổi 10 Sò, nhận Võ Người Cá và 🧀 phô mai vô hạn!":"🌊 Exchanged 10 Shells for Fishman Combat and unlimited 🧀 cheese!","Ê muốn mua j?":"Hey, what do you want to buy?","GIA BÉO – CỬA HÀNG THUYỀN":"GIA BÉO – BOAT SHOP","Chọn loại thuyền muốn mua. Thuyền chỉ chạy trên mặt biển, không chạy lên đất liền hoặc khi đang lặn sâu.":"Choose a boat to buy. Boats only travel on the sea surface, not on land or deep underwater.","🛶 Đã chọn ":"🛶 Selected ","! Thuyền đã neo trước bến hiện tại.":"! The boat is now docked at this pier.","Mày cần 1 🐚 Sò để mua thuyền động cơ!":"You need 1 🐚 Shell to buy the motorboat!","Chưa đủ 5.000.000.000 G để mua thuyền buồm!":"You don't have enough 5,000,000,000 G to buy the sailboat!","Thuyền động cơ: chạy trên mặt biển nhanh gấp 3 lần tốc độ đi bộ. Không cộng dồn với tốc độ Tộc Cá.":"Motorboat: travels across the sea 3 times faster than walking. Does not stack with Fishman race speed.","Thuyền buồm: chạy trên mặt biển nhanh gấp 1,5 lần tốc độ đi bộ.":"Sailboat: travels across the sea 1.5 times faster than walking.","🛶 Đã mua ":"🛶 Purchased ","GIA BÉO – CẦN CÂU":"GIA BÉO – FISHING ROD","Mày đã có Cần Câu Cơ Bản rồi! Hãy lặn xuống biển để thả cần.":"You already own the Basic Fishing Rod! Dive into the sea to cast your line.","Cần câu cơ bản. Chỉ thả được khi lặn dưới biển; đợi 5 giây để cá cắn câu rồi nhấn cá nhiều lần để giảm máu 10 điểm mỗi lần.":"Basic fishing rod. It can only be cast underwater; wait 5 seconds for a fish to bite, then tap the fish repeatedly to reduce its HP by 10 each time.","🎣 Đã mua Cần Câu Cơ Bản!":"🎣 Basic Fishing Rod purchased!","MUA CẦN CÂU THÀNH CÔNG":"FISHING ROD PURCHASED","Đã nhận Cần Câu Cơ Bản. Hãy ra biển, lặn xuống rồi bấm THẢ CẦN.":"Basic Fishing Rod received. Go to the sea, dive underwater, then press CAST.","Muốn gì đây?":"What do you want?","ĐỔI GẬY / THÁCH ĐẤU LONG LẦN NỮA":"EXCHANGE STAFF / CHALLENGE LONG AGAIN","TIẾP TỤC SOLO (ĐÃ ĐỔI ĐÁ)":"CONTINUE SOLO (STONE EXCHANGED)","ĐỔI CÂY TRIỆU HỒI — 1 ĐÁ PHÉP THUẬT":"EXCHANGE FOR SUMMONING STAFF — 1 MAGIC STONE","3. KHÁM PHÁ ĐIỀU BÍ ẨN Ở ĐẢO TRUNG TÂM":"3. EXPLORE THE CENTRAL ISLAND MYSTERY","🚧 Trong nhiệm vụ, bạn không thể rời khỏi Đảo Trung Tâm!":"🚧 You cannot leave Central Island while this quest is active!","01 • GẠT CẦU DAO":"01 • FLIP THE BREAKER","02 • NỐI 4 DÂY":"02 • CONNECT 4 WIRES","03 • NHẤN NẠP ĐIỆN":"03 • CHARGE THE POWER","CẦU DAO • ON / OFF":"BREAKER • ON / OFF","HỘP NỐI • 4 DÂY MÀU":"JUNCTION BOX • 4 COLORED WIRES","NHẤN NÚT ĐỂ SẠC":"PRESS TO CHARGE","BẢNG NẠP • POWER":"CHARGING PANEL • POWER","☀️ Trời quang đã trở lại.":"☀️ Clear skies have returned.","🌧️ Mưa bắt đầu rơi trên đại dương.":"🌧️ Rain has started over the ocean.","⛈️ BÃO BIỂN! Mưa lớn và sấm sét đang kéo đến.":"⛈️ OCEAN STORM! Heavy rain and lightning are approaching.","🌫️ Sương mù dày đang bao phủ vùng biển.":"🌫️ Thick fog is covering the sea.","Thời tiết đã thay đổi.":"The weather has changed.","Thành phố đã có điện trở lại. Ngươi đã hoàn thành bí ẩn này!":"The city has power again. You have solved the mystery!","⚡ NHIỆM VỤ MỚI: KHÔI PHỤC NGUỒN ĐIỆN THÀNH PHỐ!":"⚡ NEW QUEST: RESTORE THE CITY'S POWER!","🚨 CẢNH BÁO! Hệ thống điện thành phố đã gặp sự cố!":"🚨 WARNING! The city's power system has failed!","🔌 Gạt lại cầu dao ở nhà xanh số 1":"🔌 Flip the breaker in blue house #1","🧩 Nối 4 dây điện ở tầng hai nhà trung tâm":"🧩 Connect the 4 wires on the second floor of the central building","🔋 Nạp đầy điện ở nhà xanh số 2":"🔋 Fully charge the power at blue house #2","XONG":"DONE","CẦN LÀM":"TO DO","THÀNH PHỐ ĐÃ ĐƯỢC CỨU!":"THE CITY HAS BEEN SAVED!","🔌 KHÔI PHỤC CẦU DAO":"🔌 RESTORE THE BREAKER","Bảng điện đã ngắt. Gạt cần từ OFF sang ON để cấp điện lại cho căn nhà.":"The power panel is off. Flip the switch from OFF to ON to restore power to the house.","🧩 NỐI CÁC DÂY ĐIỆN":"🧩 CONNECT THE WIRES","Chọn đầu dây bị đứt ở bên trái, kéo / chọn ổ cắm cùng màu ở bên phải. Nối đúng đủ 4 cặp màu.":"Select a broken wire on the left, then drag/select the matching colored socket on the right. Connect all 4 matching pairs.","🔋 NẠP LẠI PIN DỰ PHÒNG":"🔋 RECHARGE THE BACKUP BATTERY","Nhấn nút xanh liên tục. Giữ nhịp cho đến khi đồng hồ điện đạt 100%.":"Press the green button repeatedly. Keep the rhythm until the power meter reaches 100%.","VÀNG":"YELLOW","XANH DƯƠNG":"BLUE","XANH LÁ":"GREEN","Hãy chọn một đầu dây bên trái trước!":"Select a wire on the left first!","Cọc này đã được nối. Hãy chọn cọc khác.":"This terminal is already connected. Choose another one.","Sai màu rồi! Hãy nối dây vào cọc cùng màu.":"Wrong color! Connect the wire to the matching color terminal.","Đã gạt cầu dao thành công!":"Breaker successfully switched!","Đã nối chính xác 4 dây điện!":"All 4 wires connected correctly!","Đã nạp đầy điện cho hệ thống!":"The system is fully charged!","Phần thưởng Long Bá Khí trao khi bạn khôi phục điện cho Đảo Trung Tâm.":"A reward from Long Bá Khí for restoring power to Central Island.","🏆 THÀNH PHỐ ĐÃ CÓ ĐIỆN!":"🏆 THE CITY HAS POWER!","Cảm ơn ngươi đã khôi phục nguồn điện và cứu thành phố! Đây là phần thưởng dành cho ngươi.":"Thank you for restoring power and saving the city! This is your reward.","🏆 ĐÃ CỨU THÀNH PHỐ! Nhận được 1 Chip điện tử.":"🏆 CITY SAVED! You received 1 Electronic Chip.","ĐÃ SỞ HỮU TRÁI LỬA":"FIRE FRUIT OWNED","MUA TRÁI LỬA — 2 🐚":"BUY FIRE FRUIT — 2 🐚","Đã nằm trong mục Thuốc & Trái của Hành Trang.":"It is in the Potions & Fruits tab of your Inventory.","Bạn hiện có ":"You currently have ","🔒 Hãy hoàn thành nhiệm vụ khôi phục điện trước khi mua trái!":"🔒 Complete the power restoration quest before buying the fruit!","🔥 Bạn đã sở hữu Trái Lửa rồi!":"🔥 You already own the Fire Fruit!","🐚 Bạn cần 2 sò để mua Trái Lửa!":"🐚 You need 2 shells to buy the Fire Fruit!","⚔️ Trận solo với Long Bá Khí vẫn đang diễn ra!":"⚔️ The solo battle with Long Bá Khí is still in progress!","🪄 Có gậy rồi thì thử đấu lại với tao xem!":"🪄 You have the staff now. Try fighting me again!","Mày cần đúng ":"You need exactly "," Đá phép thuật để đổi cây triệu hồi.":" Magic Stone to exchange for the Summoning Staff.","🪄 Solo đi, để tao xem mày có xứng đáng cầm cây triệu hồi không!":"🪄 Fight me solo. Let's see if you're worthy of the Summoning Staff!","Long Bá Khí đang biến hình và giáng xuống...":"Long Bá Khí is transforming and descending...","🪄 BOSS LONG BÁ KHÍ":"🪄 LONG BÁ KHÍ BOSS","🐭 TRIỆU HỒI 2 CHUỘT BÉO! Mỗi con có ":"🐭 SUMMONED 2 CHUỘT BÉO! Each has "," HP và ":" HP and "," sát thương (1% chỉ số chủ sở hữu).":" damage (1% of the owner's stats).","🎯 Chọn vị trí trên mặt đất để gọi gai! Nhấn Esc để hủy.":"🎯 Select a spot on the ground to summon spikes! Press Esc to cancel.","Không chọn được mặt đất, hãy nhấn vào vị trí khác.":"No ground location selected. Tap somewhere else.","🪨 GAI PHÉP THUẬT TRỒI LÊN TỪ MẶT ĐẤT!":"🪨 MAGIC SPIKES ERUPT FROM THE GROUND!","🐀 LONG BÁ KHÍ TRIỆU HỒI 2 CHUỘT VỆ BINH!":"🐀 LONG BÁ KHÍ SUMMONED 2 RAT GUARDS!","💥 LONG BÁ KHÍ GIÁNG XUỐNG! TRẬN SOLO BẮT ĐẦU!":"💥 LONG BÁ KHÍ HAS LANDED! THE SOLO BATTLE BEGINS!","Đánh bại Long Bá Khí! Đánh thường gây 5% HP tối đa; chiêu X gây 10%. Mỗi đòn lên boss tối đa 10 sát thương.":"Defeat Long Bá Khí! Basic attacks deal 5% of max HP; skill X deals 10%. Each hit on the boss is capped at 10 damage.","⚠ LONG BÁ KHÍ ĐANG GỌI 2 CHUỘT VỆ BINH!":"⚠ LONG BÁ KHÍ IS SUMMONING 2 RAT GUARDS!","⚠ LONG BÁ KHÍ ĐANG NIỆM CHIÊU GAI ĐẤT!":"⚠ LONG BÁ KHÍ IS CASTING GROUND SPIKES!","⚠ LONG BÁ KHÍ CHUẨN BỊ ĐÁNH THƯỜNG!":"⚠ LONG BÁ KHÍ IS PREPARING A BASIC ATTACK!","💥 LONG BÁ KHÍ tung cú đánh cuối, hất bạn bay ra xa!":"💥 LONG BÁ KHÍ unleashes a final strike, knocking you far away!","Vũ khí Long Bá Khí trao sau khi công nhận sức mạnh của bạn":"A weapon awarded by Long Bá Khí after recognizing your strength","👑 CHUỘT BÉO V2 TIẾN HÓA":"👑 CHUỘT BÉO V2 EVOLVED","🐭 BOSS CHUỘT BÉO":"🐭 CHUỘT BÉO BOSS","🧀 Cần nhận phô mai từ Chuột Béo trước!":"🧀 You need to receive cheese from Chuột Béo first!","🐭 Chuột Béo vẫn đang ở trong trận!":"🐭 Chuột Béo is still in battle!","🌀 Cổng bí ẩn vẫn đang mở. Hãy bước vào để truy đuổi quái mini!":"🌀 The mystery portal is still open. Enter it to chase the mini-monster!","📍 Chỉ có thể triệu hồi Chuột Béo tại Đảo Trung Tâm!":"📍 Chuột Béo can only be summoned on Central Island!","⏸ THỜI GIAN ĐÓNG BĂNG ":"⏸ TIME FROZEN ","👊 TIN12345KHANG — SOLO KHÔNG KID":"👊 TIN12345KHANG — SOLO BATTLE","🍶 ĐANG UỐNG THUỐC: ":"🍶 DRINKING POTION: "," •  Đã dùng ":" • Used ","/3 bình":"/3 bottles","Đánh thường ":"Basic attack "," •  Tốc biến ":" • Dash "," •  Thuốc ":" • Potion ","! Quá trình uống thuốc bị gián đoạn, không hồi máu.":"! Potion use was interrupted; no HP restored.","⚔️ BẮT ĐẦU SOLO TIN12345KHANG! Boss có 3312 HP, mỗi đòn của bạn tối đa 10 sát thương.":"⚔️ TIN12345KHANG SOLO STARTED! The Boss has 3312 HP; each of your hits is capped at 10 damage.","⚡ HỘ VỆ TIN LAO LÊN VÀ TUNG LIÊN HOÀN 10 ĐẤM!":"⚡ TIN'S GUARD RUSHES IN WITH A 10-PUNCH COMBO!","👊 HỘ VỆ TIN LAO LÊN VÀ ĐẤM MỘT CÚ!":"👊 TIN'S GUARD RUSHES IN AND PUNCHES ONCE!","👊 HỘ VỆ TIN DÙNG Z: LIÊN HOÀN 10 ĐẤM, MỖI ĐẤM GÂY 2% HP TỐI ĐA!":"👊 TIN'S GUARD USES Z: 10-PUNCH COMBO, EACH HIT DEALS 2% OF MAX HP!","👊 HỘ VỆ TIN ĐẤM TRÚNG: MẤT 5% HP TỐI ĐA!":"👊 TIN'S GUARD HIT: 5% OF MAX HP LOST!","👊 VÕ TIN12345KHANG Z: LINH THỂ LAO LÊN VÀ ĐẤM LIÊN HOÀN 10 LẦN!":"👊 TIN12345KHANG COMBAT Z: SPIRIT RUSHES FORWARD WITH A 10-HIT COMBO!","⏸ VÕ TIN12345KHANG: ĐÓNG BĂNG QUÁI VÀ BOSS 3 GIÂY — BẠN VẪN DI CHUYỂN ĐƯỢC!":"⏸ TIN12345KHANG COMBAT: FREEZE MONSTERS AND BOSSES FOR 3 SECONDS — YOU CAN STILL MOVE!","💨 TIN12345KHANG TỐC BIẾN NGAY SÁT BẠN!":"💨 TIN12345KHANG TELEPORTS RIGHT NEXT TO YOU!","Tin12345khang đã áp sát và tung chuỗi đấm kết liễu!":"Tin12345khang closed in and unleashed a finishing punch combo!","Phần thưởng khi đánh bại Tin12345khang trong trận solo.":"Reward for defeating Tin12345khang in the solo battle.","🏆 BẠN ĐÃ THẮNG! Nhận được 2 ⭐ Ngôi sao!":"🏆 YOU WON! You received 2 ⭐ Stars!","🐀 CHUỘT BÉO V2 TRIỆU HỒI 2 CHUỘT VỆ BINH! Mỗi con có 100 HP.":"🐀 CHUỘT BÉO V2 SUMMONED 2 RAT GUARDS! Each has 100 HP.","🌀 CỔNG DỊCH CHUYỂN: ĐÃ ĐẾN LÃNH THỔ CHUỘT!":"🌀 PORTAL: YOU HAVE ARRIVED AT RAT TERRITORY!","Chuột Béo V2 đang xuất hiện...":"Chuột Béo V2 is appearing...","Chuột Béo đang bay lên...":"Chuột Béo is flying upward...","👑 BOSS CHUỘT BÉO V2 đang ngồi trên ngai vàng — chuẩn bị tiến hóa!":"👑 CHUỘT BÉO V2 BOSS sits on the throne — preparing to evolve!","🧀 ĐÃ DÙNG PHÔ MAI GỌI BOSS! Miếng phô mai vẫn được giữ lại để triệu hồi vô hạn.":"🧀 CHEESE USED TO SUMMON THE BOSS! The cheese is retained for unlimited summons.","🐀 Một quái mini chui ra khỏi Chuột Béo và đang mở cổng bỏ trốn!":"🐀 A mini-monster emerged from Chuột Béo and is opening an escape portal!","🧬 CHUỘT BÉO V2 ĐANG TIẾN HÓA! HÌNH THÁI MỚI THỨC TỈNH!":"🧬 CHUỘT BÉO V2 IS EVOLVING! A NEW FORM AWAKENS!","CHUỘT BÉO V2 TIẾN HÓA! Cứ 20 giây triệu hồi 2 chuột lính (100 HP). Mỗi đòn gây tối đa 10 sát thương.":"CHUỘT BÉO V2 EVOLVED! Summons 2 rat soldiers (100 HP) every 20 seconds. Each hit deals up to 10 damage.","👑 CHUỘT BÉO V2 ĐÃ TIẾN HÓA HOÀN TẤT!":"👑 CHUỘT BÉO V2 HAS FULLY EVOLVED!","👑 Chuột Béo V2 đang ngồi trên ngai vàng...":"👑 Chuột Béo V2 is sitting on the throne...","💥 CHUỘT BÉO GIÁNG XUỐNG! ĐẢO TRUNG TÂM TAN TÁC!":"💥 CHUỘT BÉO HAS LANDED! CENTRAL ISLAND IS IN RUINS!","Đánh bại Chuột Béo! Mỗi đòn của bạn gây tối đa 10 sát thương.":"Defeat Chuột Béo! Each of your hits deals up to 10 damage.","⚠ CHIÊU X ĐANG TÍCH TỤ!":"⚠ SKILL X IS CHARGING!","⚠ CHUẨN BỊ ĐÁNH THƯỜNG!":"⚠ PREPARING A BASIC ATTACK!","🐭 CHUỘT BÉO V2: ĐẬP THƯỜNG!":"🐭 CHUỘT BÉO V2: BASIC SLAM!","🐭 CHUỘT BÉO: ĐẬP THƯỜNG!":"🐭 CHUỘT BÉO: BASIC SLAM!","🌊 CHUỘT BÉO V2: THỦY LONG XẠ!":"🌊 CHUỘT BÉO V2: WATER DRAGON BLAST!","🌊 CHUỘT BÉO: THỦY LONG XẠ!":"🌊 CHUỘT BÉO: WATER DRAGON BLAST!","⚔ NHÂN VẬT LAO LÊN CHÉM ĐÔI CHUỘT BÉO!":"⚔ THE PLAYER RUSHES FORWARD AND SPLITS CHUỘT BÉO IN TWO!","Phần thưởng khi đánh bại Chuột Béo V2 tiến hóa":"Reward for defeating evolved Chuột Béo V2","🏆 BẠN ĐÃ HẠ CHUỘT BÉO V2! Nhận 1 Đá phép thuật và trở về Đảo Trung Tâm!":"🏆 YOU DEFEATED CHUỘT BÉO V2! Received 1 Magic Stone and returned to Central Island!","🏆 Chuột Béo bị chém đôi! Một quái mini đã trốn qua cổng — bước vào cổng để solo V2!":"🏆 Chuột Béo was defeated! A mini-monster escaped through the portal — enter it to fight V2!","🏆 BẠN ĐÃ CHÉM ĐÔI CHUỘT BÉO! ĐẢO TRUNG TÂM ĐÃ ĐƯỢC KHÔI PHỤC!":"🏆 YOU DEFEATED CHUỘT BÉO! CENTRAL ISLAND HAS BEEN RESTORED!","Muốn mua trái gì không?":"Would you like to buy a fruit?","Đang chuẩn bị danh sách mục tiêu...":"Preparing target list...","HOÀN THÀNH NHIỆM VỤ KIỆT LẶC":"KIỆT LẶC QUEST COMPLETED","NHIỆM VỤ ĐẶC BIỆT – SĂN BOSS":"SPECIAL QUEST – BOSS HUNT","📜 Nhiệm vụ săn Boss: ":"📜 Boss Hunt Quest: ","📜 Nhiệm vụ Kiệt Lặc đã được làm mới! Hãy săn Boss ở 7 đảo.":"📜 Kiệt Lặc's quest has been reset! Hunt the Bosses on 7 islands.","🔒 Không thể mở cổng dịch chuyển khi nhiệm vụ thành phố đang diễn ra!":"🔒 You cannot open a teleport portal while the city quest is active!","Ê, ta là Lâm Béo. Khu khoang trong này là nơi vua Người Cá canh giữ.":"Hey, I'm Lâm Béo. The inner compartment is guarded by the Fishman King.","Ta canh cửa khoang trong. Muốn qua phải đưa đủ 10 Vảy Vương Miện Cá.":"I guard the inner compartment. To pass, you must bring 10 Fish Crown Scales.","CHỌN NƠI MUỐN MỞ CỔNG ĐẾN:":"CHOOSE A PORTAL DESTINATION:","DỪNG AUTO":"STOP AUTO","Hết Vàng! Đã tự động dừng quay.":"Out of Gold! Auto-spin has stopped.","Bạn không đủ 1000 Vàng!":"You don't have enough 1,000 Gold!","🎉 HUYẾT MẠCH BÙNG NỔ! TỘC HIẾM: ":"🎉 BLOODLINE SURGE! RARE RACE: ","Đã đổi thành: ":"Changed to: ","🎉 HUYẾT MẠCH BÙNG NỔ! MỚI MỞ KHÓA TỘC HIẾM!":"🎉 BLOODLINE SURGE! A RARE RACE HAS BEEN UNLOCKED!"};
+
+    Object.assign(this._goLanguageMap, {
+        "Sứ Giả Tàu Người Cá":"Fishman Ship Messenger",
+        "Sứ Giả ":"Messenger ",
+        "Người Vận Chuyển Tàu Người Cá":"Fishman Ship Transporter",
+        "Người Vận Chuyển":"Transporter",
+        "Thương Nhân Kiến":"Ant Merchant",
+        "Trưởng Lão Quay Tộc":"Race Spin Elder",
+        "Bậc Thầy Võ Điện":"Electric Combat Master",
+        "Thợ Rèn Thần Thoại":"Mythic Blacksmith",
+        "Bậc Thầy Haki":"Haki Master",
+        "Long Bảo Vệ":"Long Guard",
+        "Cửa hàng":"Shop",
+        "CỬA HÀNG":"SHOP",
+        "CHỈ SỐ":"STATS",
+        "HÀNH TRANG":"INVENTORY",
+        "VÕ CƠ BẢN":"BASIC COMBAT",
+        "CẦN CÂU":"FISHING ROD",
+        "Ô Cần Câu":"Fishing Rod Slot",
+        "Ô Kiếm":"Sword Slot",
+        "Ô Võ":"Combat Slot",
+        "Ô Trái":"Fruit Slot",
+        "🎣 CÁ KIỆT LẶC":"🎣 KIỆT LẶC FISH",
+        "SO TÀI CÂU CÁ":"FISHING DUEL",
+        "Có người chơi khác cũng đang câu cá. Bạn có muốn so tài để giành con cá không?":"Another player is fishing nearby. Would you like to compete for the fish?",
+        "Cả hai người đều phải nhấn CÓ; trận đấu bắt đầu khi cá của cả hai cùng cắn câu.":"Both players must press YES. The duel begins when both players get a bite.",
+        "Có":"Yes",
+        "CÓ":"YES",
+        "KHÔNG":"NO",
+        "ĐÓNG":"CLOSE",
+        "MỞ BẢNG BÁN TRÁI":"OPEN FRUIT SHOP",
+        "LÀM NHIỆM VỤ ĐẶC BIỆT":"TAKE SPECIAL QUEST",
+        "Cảm ơn ngươi đã cứu thành phố và khôi phục điện! Ta đã mở quầy bán trái cho ngươi.":"Thank you for saving the city and restoring its power! I have opened the fruit shop for you.",
+        "Muốn mua trái gì không?":"Would you like to buy a fruit?",
+        "Chít chít! Mày đã học Võ Người Cá rồi đó. Tao tặng mày đúng 1 miếng phô mai đặc biệt. Miếng này không bị tiêu hao khi gọi Boss, nên mày có thể triệu hồi Chuột Béo vô hạn lần!":"Squeak, squeak! You have learned Fishman Combat. I'll give you one special piece of cheese. It is not consumed when summoning the Boss, so you can summon Chuột Béo as many times as you like!",
+        "🧀 PHÔ MAI VÔ HẠN":"🧀 UNLIMITED CHEESE",
+        "Chít chít! Thèm phô mai quá mà không có sò. Đưa tao ":"Squeak, squeak! I really want cheese, but I don't have any shells. Give me ",
+        " tao sẽ chỉ mày ":" and I'll teach you ",
+        " ok không thằng tuất?":" Deal, you little rascal?",
+        "Mày đang có: ":"You currently have: ",
+        "Muốn thử sức trong trận solo hoặc học võ của ta không?":"Would you like to challenge me to a solo fight or learn my combat style?",
+        "🥊 Võ Tin12345khang: sát thương tăng theo chỉ số VÕ; Z khóa mục tiêu trong toàn bộ chuỗi 10 đòn.":"🥊 Tin12345khang Combat: damage scales with your MELEE stat; Z locks onto the target for the entire 10-hit combo.",
+        "Giá học võ: ":"Combat training cost: ",
+        "SOLO KHÔNG THẰNG KID":"SOLO FIGHT",
+        "MUA VÕ TIN12345KHANG":"BUY TIN12345KHANG COMBAT",
+        "Ê muốn mua j?":"Hey, what do you want to buy?",
+        "MUA THUYỀN":"BUY BOAT",
+        "MUA CẦN CÂU":"BUY FISHING ROD",
+        "Muốn gì đây?":"What do you want?",
+        "ĐỔI GẬY / THÁCH ĐẤU LONG LẦN NỮA":"EXCHANGE STAFF / CHALLENGE LONG AGAIN",
+        "TIẾP TỤC SOLO (ĐÃ ĐỔI ĐÁ)":"CONTINUE SOLO (STONE EXCHANGED)",
+        "ĐỔI CÂY TRIỆU HỒI":"EXCHANGE FOR SUMMONING STAFF",
+        "KHÁM PHÁ ĐIỀU BÍ ẨN Ở ĐẢO TRUNG TÂM":"EXPLORE THE CENTRAL ISLAND MYSTERY",
+        "Đá phép thuật":"Magic Stone",
+        "Đá phép thuật: ":"Magic Stone: ",
+        "Cảm ơn ngươi":"Thank you",
+        "Ta canh cửa khoang trong. Muốn qua phải đưa đủ 10 Vảy Vương Miện Cá.":"I guard the inner compartment. To pass, you must bring 10 Fish Crown Scales.",
+        "Ê, ta là Lâm Béo. Khu khoang trong này là nơi vua Người Cá canh giữ.":"Hey, I'm Lâm Béo. The Fishman King guards this inner compartment.",
+        "CHỌN ĐẢO MUỐN DỊCH CHUYỂN TỚI:":"CHOOSE AN ISLAND TO TELEPORT TO:",
+        "Chỉ có thể mở tuyến từ Tàu Người Cá lên các đảo.":"Routes from the Fishman Ship to the islands are the only available routes.",
+        "CHỌN NƠI MUỐN MỞ CỔNG ĐẾN:":"CHOOSE WHERE TO OPEN A PORTAL:",
+        "Mở cổng tới":"Open portal to",
+        "Tới ":"Go to ",
+        "Mở cổng":"Open portal",
+        "Nhiệm vụ tại Tàu Người Cá:":"Fishman Ship Quest:",
+        "Diệt ":"Defeat ",
+        "Yêu cầu Lv.":"Required Lv. ",
+        "Thưởng: ":"Reward: ",
+        "NHẬN NHIỆM VỤ QUÁI":"ACCEPT MONSTER QUEST",
+        "NHẬN NHIỆM VỤ BOSS":"ACCEPT BOSS QUEST",
+        "YÊU CẦU ĐỔI KIẾM KIẾN LỬA:":"FIRE ANT SWORD EXCHANGE REQUIREMENTS:",
+        "YÊU CẦU HỌC VÕ ĐIỆN:":"ELECTRIC COMBAT TRAINING REQUIREMENTS:",
+        "YÊU CẦU SIÊU KIẾM MYTHIC:":"MYTHIC GREATSWORD REQUIREMENTS:",
+        "YÊU CẦU HỌC HAKI VŨ TRANG:":"ARMAMENT HAKI TRAINING REQUIREMENTS:",
+        "ĐỔI KIẾM":"EXCHANGE SWORD",
+        "HỌC VÕ ĐIỆN":"LEARN ELECTRIC COMBAT",
+        "CHẾ TẠO MYTHIC":"CRAFT MYTHIC",
+        "HỌC HAKI (250K VÀNG)":"LEARN HAKI (250K GOLD)",
+        "Thay đổi Huyết mạch sẽ giúp ngươi mạnh mẽ hơn. Ngươi có muốn thử vận may với giá ":"Changing your bloodline will make you stronger. Would you like to try your luck for ",
+        "MỞ BẢNG QUAY TỘC":"OPEN RACE SPIN",
+        "Chọn nhiệm vụ:":"Choose a quest:",
+        "Nhấn ATK để vung cần và gây sát thương":"Press ATK to swing the rod and deal damage",
+        " sát thương":" damage",
+        "MÁU ẢO":"SHIELD",
+        "THẢ CẦN":"CAST ROD",
+        "THU CẦN":"REEL IN",
+        "CÂU CÁ":"FISHING",
+        "CÁ ĐÃ CẮN CÂU":"FISH ON THE LINE",
+        "Cá đang cắn câu":"A fish is biting",
+        "Chờ cá cắn câu":"Waiting for a bite",
+        "Tẩy điểm":"Reset stats",
+        "ĐIỂM CHỈ SỐ":"STAT POINTS",
+        "SỨC MẠNH":"STRENGTH",
+        "PHÒNG THỦ":"DEFENSE",
+        "SÁT THƯƠNG":"DAMAGE",
+        "Tốc độ":"Speed",
+        "TỐC ĐỘ":"SPEED",
+        "Năng lượng":"Energy",
+        "NĂNG LƯỢNG":"ENERGY",
+        "Cấp độ":"Level",
+        "CẤP ĐỘ":"LEVEL",
+        "Đảo Khởi Nguyên":"Origin Island",
+        "Đảo Núi Lửa":"Volcano Island",
+        "Đảo Sa Mạc":"Desert Island",
+        "Đảo Băng":"Ice Island",
+        "Đảo U Minh":"Dark Island",
+        "Đảo Thiên Đường":"Heaven Island",
+        "Đảo Thần Thoại":"Mythic Island",
+        "Đảo Trung Tâm":"Central Island",
+        "Lãnh Thổ Chuột":"Rat Territory",
+        "Tàu Người Cá":"Fishman Ship"
+    });
+
+
+    // Bổ sung bản dịch cho tên NPC thường, quái/boss, hội thoại nhiều giai đoạn và thông báo động.
+    Object.assign(this._goLanguageMap, {
+        "Sứ Giả": "Messenger",
+        "Người Vận Chuyển": "Transporter",
+        "Thương Nhân Kiến": "Ant Merchant",
+        "Trưởng Lão Quay Tộc": "Race Spin Elder",
+        "Bậc Thầy Võ Điện": "Electric Combat Master",
+        "Thợ Rèn Thần Thoại": "Mythic Blacksmith",
+        "Bậc Thầy Haki": "Haki Master",
+        "Long Bảo Vệ": "Long Guard",
+        "Sứ Giả Tàu Người Cá": "Fishman Ship Messenger",
+        "Người Vận Chuyển Tàu Người Cá": "Fishman Ship Transporter",
+        "ĐẠI VƯƠNG SLIME": "SLIME KING",
+        "Quỷ Lửa": "Fire Demon",
+        "HỎA LONG": "FIRE DRAGON",
+        "Bọ Cạp Sa Mạc": "Desert Scorpion",
+        "CHÚA TỂ CÁT": "SAND LORD",
+        "Sói Tuyết": "Snow Wolf",
+        "VUA BĂNG GIÁ": "ICE KING",
+        "Bóng Ma": "Phantom",
+        "TỬ THẦN": "DEATH",
+        "Thiên Sứ": "Angel",
+        "THƯỢNG ĐẾ": "SUPREME GOD",
+        "Linh Thú Mythic": "Mythic Beast",
+        "KẺ KIẾN TẠO": "THE CREATOR",
+        "Chiến Binh Người Cá": "Fishman Warrior",
+        "VUA NGƯỜI CÁ": "FISHMAN KING",
+        "Chuột Vệ Binh": "Rat Guard",
+        "Chuột Vệ Binh của Long Bá Khí": "Long's Rat Guard",
+        "Quái mini": "Mini Monster",
+        "Cá Chuột Béo": "Fat Rat Fish",
+        "Cá Kiệt Lặc": "Kiet Lac Fish",
+        "Linh Hồn Slime": "Slime Soul",
+        "Ấn Ký Slime Vương": "Slime King Sigil",
+        "Tinh Hoa Lửa": "Fire Essence",
+        "Ấn Ký Hỏa Long": "Fire Dragon Sigil",
+        "Vỏ Bọ Cạp": "Scorpion Shell",
+        "Ấn Ký Chúa Tể Cát": "Sand Lord Sigil",
+        "Nanh Sói Tuyết": "Snow Wolf Fang",
+        "Ấn Ký Vua Băng": "Ice King Sigil",
+        "Mảnh Linh Hồn": "Soul Fragment",
+        "Ấn Ký Tử Thần": "Death Sigil",
+        "Lông Vũ Thiên Sứ": "Angel Feather",
+        "Ấn Ký Thượng Đế": "Supreme God Sigil",
+        "Bụi Sao": "Stardust",
+        "Trái Tim Mythic": "Mythic Heart",
+        "Ấn Ký Vương": "King Sigil",
+        "Vảy Người Cá": "Fishman Scale",
+        "Vảy Vương Miện Cá": "Fish Crown Scale",
+        "Vương Miện Hải Vương": "Sea King Crown",
+        "Điện Thoại Lâm Béo": "Lam Beo Phone",
+        "Chip điện tử": "Electronic Chip",
+        "Đá phép thuật": "Magic Stone",
+        "Ngôi sao": "Star",
+        "Nâng cấp đã kích hoạt! Đòn đánh của bạn lên Boss đặc biệt và lính Chuột/Chuột Béo do Boss triệu hồi có thể gây tối đa ": "Upgrade activated! Your attacks against special Bosses and Rat/Fat Rat minions summoned by Bosses can deal up to ",
+        " sát thương": " damage",
+        " mỗi lần trúng. Có hiệu lực với cả đánh thường và chiêu.": " per hit. This applies to both basic attacks and skills.",
+        "Muốn đánh các Boss đặc biệt với ": "Want to deal ",
+        " không?": " damage to special Bosses?",
+        "Chip điện tử đang có: ": "Electronic Chips owned: ",
+        "Đưa cho tao ": "Give me ",
+        " để kích hoạt bộ nâng cấp sát thương Boss đặc biệt.": " to activate the special Boss damage upgrade.",
+        "Bạn đang có: ": "You have: ",
+        "Mày chưa có Chip điện tử. Hãy hoàn thành nhiệm vụ sửa điện ở Đảo Trung Tâm trước.": "You do not have an Electronic Chip yet. Complete the power restoration quest on Central Island first.",
+        "Giao dịch thành công! Tao đã kích hoạt nâng cấp. Từ giờ các đòn đánh trúng Boss đặc biệt và lính Chuột/Chuột Béo do Boss triệu hồi có thể gây tối đa ": "Transaction successful! I have activated the upgrade. From now on, your hits against special Bosses and Rat/Fat Rat minions summoned by Bosses can deal up to ",
+        " mỗi lần, áp dụng cho cả đánh thường lẫn chiêu.": " per hit, for both basic attacks and skills.",
+        "Khi đánh Boss Chuột Béo, Long Bá Khí hoặc Lâm Béo, thanh máu sẽ hiển thị trên màn hình.": "When fighting Fat Rat, Long Ba Khi, or Lam Beo, their health bars will appear on screen.",
+        "Cửa đã mở. Khoang trong ở ngay phía sau tao.": "The door is open. The inner compartment is right behind me.",
+        "Muốn vào phần 2, ngươi phải đạt ": "To enter Section 2, you must reach ",
+        " và nộp ": " and pay ",
+        "Cấp hiện tại: ": "Current level: ",
+        "Vàng hiện có: ": "Current gold: ",
+        "Cửa khoang trong đã được mở!": "The inner compartment door has been opened!",
+        "chào a muốn gì không": "Hey, what do you need?",
+        "Anh đã đổi Võ Máu rồi. Võ này đã nằm trong mục Võ của hành trang.": "You have already exchanged for Blood Combat. It is now in the Combat section of your Inventory.",
+        "Muốn học Võ Máu phải có ": "To learn Blood Combat, you need ",
+        "Anh đang có: ": "You have: ",
+        "Đổi xong! Anh đã học được VÕ MÁU. Mở Hành Trang → Võ để trang bị, rồi nhấn ô 1 để sử dụng.": "Exchange complete! You learned BLOOD COMBAT. Open Inventory → Combat to equip it, then press slot 1 to use it.",
+        "Muốn thử sức trong trận solo hoặc học võ của ta không?": "Would you like to challenge me to a solo fight or learn my combat style?",
+        "Võ Tin12345khang: sát thương tăng theo chỉ số VÕ; Z khóa mục tiêu trong toàn bộ chuỗi 10 đòn.": "Tin12345khang Combat: damage scales with your MELEE stat; Z locks onto the target throughout the 10-hit combo.",
+        "Giá học võ: ": "Combat training cost: ",
+        "Bạn đã học Võ Tin12345khang rồi!": "You have already learned Tin12345khang Combat!",
+        "Cần 2 ⭐ Ngôi sao và 5 🐚 Sò để học Võ Tin12345khang. Hiện có ": "You need 2 ⭐ Stars and 5 🐚 Shells to learn Tin12345khang Combat. You currently have ",
+        "Đã học Võ Tin12345khang!": "Tin12345khang Combat learned!",
+        "Đã trừ 2 ⭐ Ngôi sao và 5 🐚 Sò. Mở Hành Trang → Melee để trang bị, sau đó nhấn ô 1.": "2 ⭐ Stars and 5 🐚 Shells have been deducted. Open Inventory → Melee to equip it, then press slot 1.",
+        "Ê muốn mua j?": "Hey, what would you like to buy?",
+        "Chọn loại thuyền muốn mua. Thuyền chỉ chạy trên mặt biển, không chạy lên đất liền hoặc khi đang lặn sâu.": "Choose the boat you want to buy. Boats only travel on the sea surface; they cannot move onto land or while diving deep.",
+        "Mày cần 1 🐚 Sò để mua thuyền động cơ!": "You need 1 🐚 Shell to buy the motorboat!",
+        "Chưa đủ 5.000.000.000 G để mua thuyền buồm!": "You do not have enough gold to buy the sailboat (5,000,000,000 G required)!",
+        "Mua thành công ": "Successfully purchased ",
+        "! Thuyền đã xuất hiện trước bến. Hãy đến gần thuyền và nhấn NGỒI / LÁI THUYỀN.": "! Your boat has appeared at the dock. Approach it and press SIT / DRIVE BOAT.",
+        "Mày đã có Cần Câu Cơ Bản rồi! Hãy lặn xuống biển để thả cần.": "You already own the Basic Fishing Rod! Dive into the sea to cast it.",
+        "Chưa đủ vật phẩm! Cần 2 Sò và 1 Điện Thoại Lâm Béo.": "Not enough items! You need 2 Shells and 1 Lam Beo Phone.",
+        "Hiện có: ": "Current amount: ",
+        "Đã nhận Cần Câu Cơ Bản. Hãy ra biển, lặn xuống rồi bấm THẢ CẦN.": "You received the Basic Fishing Rod. Go to the sea, dive underwater, then press CAST ROD.",
+        "Muốn gì đây?": "What do you want?",
+        "Cảm ơn ngươi đã cứu thành phố và khôi phục điện! Ta đã mở quầy bán trái cho ngươi.": "Thank you for saving the city and restoring its power! I have opened the fruit shop for you.",
+        "Bạn chưa khám phá bí ẩn ở đảo trung tâm. Hãy nói chuyện với Long Bá Khí và khôi phục nguồn điện của thành phố trước đã!": "You have not uncovered the mystery on Central Island yet. Talk to Long Ba Khi and restore the city power first!",
+        "Hãy đi đến các hòn đảo, tiêu diệt những con Boss đang chiếm đóng nơi đó. Tao sẽ ghi nhận từng chiến thắng của ngươi!": "Travel to the islands and defeat the Bosses occupying them. I will record every victory!",
+        "Bảng nhiệm vụ sẽ mở ngay sau đây...": "The quest board will open shortly...",
+        "Tiến độ: ": "Progress: ",
+        "Đánh bại Boss ở từng đảo. Tiến độ được tự động lưu.": "Defeat the Boss on each island. Your progress is saved automatically.",
+        "Phần thưởng hoàn thành: ": "Completion reward: ",
+        "Đã có: ": "Owned: ",
+        "ĐÃ HẠ": "DEFEATED",
+        "CHƯA HẠ": "NOT DEFEATED",
+        "Ngươi đã chinh phục tất cả các đảo!": "You have conquered all the islands!",
+        "LÀM LẠI NHIỆM VỤ (+1 SÒ KHI HOÀN THÀNH)": "REPEAT QUEST (+1 SHELL UPON COMPLETION)",
+        "ĐÓNG BẢNG": "CLOSE BOARD",
+        "Long Bảo Vệ: \"Chưa đủ điều kiện thì đừng hòng vào!\"": "Long Guard: \"You cannot enter until you meet the requirements!\"",
+        "Ta canh cửa khoang trong. Muốn qua phải đưa đủ 10 Vảy Vương Miện Cá.": "I guard the inner compartment. To pass, you must bring 10 Fish Crown Scales.",
+        "Ê, ta là Lâm Béo. Khu khoang trong này là nơi vua Người Cá canh giữ.": "Hey, I am Lam Beo. The Fishman King guards this inner compartment.",
+        "Chỉ có thể mở tuyến từ Tàu Người Cá lên các đảo.": "Routes from the Fishman Ship to the islands are the only available routes.",
+        "CHỌN ĐẢO MUỐN DỊCH CHUYỂN TỚI:": "CHOOSE AN ISLAND TO TELEPORT TO:",
+        "CHỌN NƠI MUỐN MỞ CỔNG ĐẾN:": "CHOOSE A PORTAL DESTINATION:",
+        "Mở cổng tới": "Open portal to",
+        "Mở cổng": "Open portal",
+        "Tới ": "Go to ",
+        "Chọn nhiệm vụ:": "Choose a quest:",
+        "Diệt ": "Defeat ",
+        "Đánh bại ": "Defeat ",
+        "Yêu cầu Lv.": "Required Lv. ",
+        "Thưởng: ": "Reward: ",
+        "Vàng": "Gold",
+        "NHẬN NV": "ACCEPT QUEST",
+        "NHẬN NV BOSS": "ACCEPT BOSS QUEST",
+        "NHẬN NHIỆM VỤ QUÁI": "ACCEPT MONSTER QUEST",
+        "NHẬN NHIỆM VỤ BOSS": "ACCEPT BOSS QUEST",
+        "Đã nhận nhiệm vụ!": "Quest accepted!",
+        "Bạn cần đạt cấp ": "You must reach level ",
+        "Nhiệm vụ tại Tàu Người Cá:": "Fishman Ship Quests:",
+        "Cửa khoang trong ở ngay phía sau tao.": "The inner compartment is right behind me.",
+        "Đã tải lại hành trình cũ!": "Previous journey loaded!",
+        "Bạn đã bị ": "You were defeated by ",
+        "đã mất kết nối.": " disconnected.",
+        "Đã mở trận Boss chung! Người trong phòng có thể cùng tham chiến.": "Shared Boss battle opened! Players in the room can join the fight.",
+        "Boss đặc biệt đã được triệu hồi trong phòng — hãy đến hỗ trợ đồng đội!": "A special Boss has been summoned in the room — go help your teammate!",
+        "Đã hạ ": "Defeated ",
+        "Đã hạ Boss ": "Defeated Boss ",
+        "HOÀN THÀNH NHIỆM VỤ!": "QUEST COMPLETED!",
+        "Bạn đã chém đôi ": "You split ",
+        "Bạn đã vào khoang khô của Tàu Người Cá!": "You entered the dry compartment of the Fishman Ship!",
+        "Bạn đã ra khỏi tàu và trở lại biển sâu!": "You left the ship and returned to the deep sea!",
+        "Bạn phải hoàn thành bí ẩn Đảo Trung Tâm trước khi dịch chuyển!": "You must complete the Central Island mystery before teleporting!",
+        "Đã dịch chuyển tới ": "Teleported to ",
+        "Bạn chưa sở hữu thuyền. Hãy mua ở Gia Béo!": "You do not own a boat. Buy one from Gia Beo!",
+        "Hãy ngoi lên mặt nước trước khi ngồi vào thuyền!": "Surface before getting into the boat!",
+        "Hãy đến gần thuyền để nhấn nút NGỒI THUYỀN nổi như NPC!": "Move close to the boat to use the SIT IN BOAT prompt!",
+        "Đã ngồi lên thuyền động cơ!": "You boarded the motorboat!",
+        "Đã ngồi lên thuyền buồm!": "You boarded the sailboat!",
+        "Đã rời ghế lái. Thuyền vẫn neo tại vị trí này.": "You left the driver seat. The boat remains docked here.",
+        "Bạn đã chọn câu cá bình thường.": "You chose normal fishing.",
+        "Bạn đã đồng ý so tài. Đang chờ người kia xác nhận và cá cắn câu...": "You accepted the fishing duel. Waiting for the other player to confirm and for a fish to bite...",
+        "SO TÀI CÂU CÁ BẮT ĐẦU! Hai người cùng đánh con cá, ai gây nhiều sát thương hơn sẽ thắng.": "FISHING DUEL STARTED! Both players attack the fish; whoever deals more damage wins.",
+        "ĐỐI THỦ ĐÃ ĐỒNG Ý! BẮT ĐẦU SO TÀI CÂU CÁ!": "YOUR OPPONENT ACCEPTED! THE FISHING DUEL BEGINS!",
+        "Đối thủ đã thu cần giữa trận. Bạn thắng và nhận được cá!": "Your opponent reeled in during the duel. You win and receive the fish!",
+        "BẠN THẮNG SO TÀI! Bạn gây ": "YOU WON THE DUEL! You dealt ",
+        " sát thương và giành được cá!": " damage and won the fish!",
+        "Đã thu cần câu.": "Rod reeled in.",
+        "Bạn chưa có Cần Câu Cơ Bản. Hãy mua ở Gia Béo!": "You do not own the Basic Fishing Rod. Buy one from Gia Beo!",
+        "Hãy mở Hành Trang → Kiếm và nhấn Cần Câu Cơ Bản để trang bị trước!": "Open Inventory → Swords and select the Basic Fishing Rod to equip it first!",
+        "Hãy đứng sát mép bờ hoặc lặn sâu, rồi quay mặt về phía vùng nước để thả cần!": "Stand near the shore or dive deep, then face the water to cast your rod!",
+        "CÁ CHUỘT BÉO ĐÃ CẮN CÂU! Tỉ lệ xuất hiện ": "FAT RAT FISH BIT! Spawn chance: ",
+        "Cá Kiệt Lặc đã cắn câu! HP ": "KIET LAC FISH BIT! HP: ",
+        "Nhấn ATK để giật cần.": "Press ATK to swing the rod.",
+        "Câu được": "Caught ",
+        "Đã thu cần giữa trận; đối thủ được xử thắng lượt so tài.": "You reeled in during the duel; your opponent wins this round.",
+        "Đã thu cần vì bạn rời khỏi vị trí câu hoặc dây câu không còn ở dưới nước.": "The rod was reeled in because you left the fishing spot or the line was no longer underwater.",
+        "Đã lưu điểm hồi sinh tại ": "Respawn point saved at ",
+        "CẤP ĐỘ MỚI: ": "LEVEL UP: ",
+        "Đã bật cần điều khiển tròn.": "Circular joystick enabled.",
+        "Đã khôi phục cụm nút di chuyển mặc định.": "Default movement buttons restored.",
+        "Đã bật thanh đo FPS.": "FPS meter enabled.",
+        "Đã tắt thanh đo FPS.": "FPS meter disabled.",
+        "Đã bật bố cục HUD thoáng.": "Clear HUD layout enabled.",
+        "Đã trả HUD về vị trí mặc định.": "HUD layout restored to default.",
+        "Máu của bạn đang đầy!": "Your HP is already full!",
+        "Đã dùng thuốc hồi máu: +50% HP tối đa!": "Health Potion used: +50% max HP!",
+        "Không thể mở bảng xác nhận trong game.": "Unable to open the in-game confirmation panel.",
+        "Vật phẩm này chưa thể sử dụng.": "This item cannot be used yet.",
+        "Chỉ dùng Z khi cá đã cắn câu!": "Z can only be used after a fish bites!",
+        "Chỉ dùng X khi cá đã cắn câu!": "X can only be used after a fish bites!",
+        "Không có mục tiêu trong tầm lao tới!": "No target in dash range!",
+        "Không có mục tiêu để bàn tay huyết tóm lấy!": "No target for the blood hand to grab!",
+        "Bạn đã rời đảo và rơi xuống biển! Giữ E để lặn sâu, Space để ngoi lên.": "You left the island and fell into the sea! Hold E to dive deeper; press Space to surface.",
+        "Mái tàu chặn đường lặn! Hãy vòng tới cửa tàu để vào bên trong.": "The ship hull blocks your dive! Go around to the ship entrance to get inside.",
+        "Bạn không đủ 1000 Vàng!": "You do not have 1,000 Gold!",
+        "Hết Vàng! Đã tự động dừng quay.": "Out of Gold! Auto-spin stopped.",
+        "Đã đổi thành: ": "Changed to: ",
+        "Đã học Haki! Bấm nút HAKI hoặc phím H để Bật/Tắt.": "Haki learned! Press the HAKI button or H to toggle it.",
+        "Bạn đã học Haki rồi!": "You have already learned Haki!",
+        "Không đủ 250.000 Vàng!": "Not enough Gold (250,000 required)!",
+        "Đã đổi được Kiếm Kiến Lửa! Vào Hành Trang để trang bị.": "Fire Ant Sword acquired! Open Inventory to equip it.",
+        "Thiếu 10 Linh Hồn, 2 Ấn Ký hoặc 30k Vàng!": "You need 10 Souls, 2 Sigils, and 30,000 Gold!",
+        "Đã học được Võ Điện và tự động trang bị vào ô Võ!": "Electric Combat learned and automatically equipped in the Combat slot!",
+        "Thiếu 10 Vỏ Bọ Cạp, 2 Ấn Ký Chúa Tể Cát hoặc 200k Vàng!": "You need 10 Scorpion Shells, 2 Sand Lord Sigils, and 200,000 Gold!",
+        "Đã sở hữu MYTHIC SWORD! Vào Hành Trang để trang bị.": "MYTHIC SWORD acquired! Open Inventory to equip it.",
+        "Cần 1 triệu Vàng và 1 Trái Tim Mythic!": "You need 1,000,000 Gold and 1 Mythic Heart!",
+        "Không đủ 1000 Vàng!": "Not enough Gold (1,000 required)!",
+        "Đã mua Cần Câu Cơ Bản!": "Basic Fishing Rod purchased!",
+        "Đã mua thuyền": "Boat purchased",
+        "Đã cất cần câu.": "Fishing rod stowed.",
+        "Đã cầm lại Cần Câu Cơ Bản!": "Basic Fishing Rod equipped again!",
+        "ĐÃ TẮT BAY TRÁI LỬA!": "FIRE FRUIT FLIGHT DISABLED!",
+        "TRÁI LỬA F: BAY LÊN TRỜI! Nhấn F lần nữa để hạ xuống.": "FIRE FRUIT F: FLY INTO THE SKY! Press F again to descend.",
+        "Bạn chưa sở hữu Cần Câu Cơ Bản!": "You do not own the Basic Fishing Rod!",
+        "Đã trang bị Cần Câu Cơ Bản vào ô 2!": "Basic Fishing Rod equipped in slot 2!",
+        "Đã đổi nhân vật thành ": "Character changed to ",
+    });
+
+    // Bản dịch bổ sung cho các nhánh hội thoại tiếp theo và thông báo theo ngữ cảnh.
+    Object.assign(this._goLanguageMap, {
+        "Chít chít! Mày đã học Võ Người Cá rồi đó. Tao tặng mày đúng 1 miếng phô mai đặc biệt. Miếng này không bị tiêu hao khi gọi Boss, nên mày có thể triệu hồi Chuột Béo vô hạn lần!": "Squeak, squeak! You have learned Fishman Combat. I will give you one special piece of cheese. It is not consumed when summoning the Boss, so you can summon Chuột Béo as many times as you want!",
+        "Chít chít! Thèm phô mai quá mà không có sò. Đưa tao ": "Squeak, squeak! I really want cheese, but I do not have any shells. Give me ",
+        "tao sẽ chỉ mày ": " and I will teach you ",
+        "ok không thằng tuất?": " Deal, you rascal?",
+        "Mày đang có: ": "You currently have: ",
+        "Chít chít! Mày không đủ 10 sò đâu. Hiện chỉ có ": "Squeak, squeak! You do not have 10 Shells. You only have ",
+        " sò": " Shells",
+        "Chít chít! Giao dịch xong! Tao đã truyền cho mày Võ Người Cá và tặng thêm đúng 1 miếng 🧀 phô mai đặc biệt. Phô mai không bị tiêu hao, nên mày có thể gọi Boss bao nhiêu lần cũng được! Nhấn nút bên dưới nếu dám solo tao!": "Squeak, squeak! Deal complete! I taught you Fishman Combat and gave you one special 🧀 cheese. The cheese is not consumed, so you can summon the Boss as many times as you want! Press the button below if you dare to fight me!",
+        "Đã đổi 10 Sò, nhận Võ Người Cá và 🧀 phô mai vô hạn!": "Traded 10 Shells for Fishman Combat and 🧀 unlimited cheese!",
+        "ĐÃ HỌC VÕ NGƯỜI CÁ!": "FISHMAN COMBAT LEARNED!",
+        "Chỉ có thể triệu hồi Chuột Béo tại Đảo Trung Tâm!": "Chuột Béo can only be summoned on Central Island!",
+        "Cần nhận phô mai từ Chuột Béo trước!": "You must receive the cheese from Chuột Béo first!",
+        "Chuột Béo vẫn đang ở trong trận!": "Chuột Béo is already in battle!",
+        "Chuột Vệ Binh của Long Bá Khí": "Long Ba Khi Rat Guard",
+        "Đã hạ Chuột Vệ Binh của Long Bá Khí!": "Defeated Long Ba Khi Rat Guard!",
+        "Chuột Vệ Binh Long đã hạ một Chuột Béo đồng minh!": "Long Rat Guard defeated an allied Chuột Béo!",
+        "Một quái mini chui ra khỏi Chuột Béo và đang mở cổng bỏ trốn!": "A mini-monster emerged from Chuột Béo and is opening an escape portal!",
+        "Chuột Béo bị chém đôi! Một quái mini đã trốn qua cổng — bước vào cổng để solo V2!": "Chuột Béo was split in two! A mini-monster escaped through the portal — enter it to fight V2!",
+        "ĐÃ PHÁ VỠ MÁU ẢO! Cá Chuột Béo trồi lên mặt nước; sau 10 giây trên mặt nước nó mới có thể lặn tiếp.": "SHIELD BROKEN! Fat Rat Fish surfaced; it can dive again after 10 seconds on the surface.",
+        "Cần C đặc biệt của Chuột Béo chỉ dùng được khi cá đã cắn câu!": "Chuột Béo special C skill can only be used after a fish bites!",
+        "CHỌN NƠI MUỐN MỞ CỔNG ĐẾN:": "CHOOSE A PORTAL DESTINATION:",
+        "CHỌN ĐẢO MUỐN DỊCH CHUYỂN TỚI:": "CHOOSE AN ISLAND TO TELEPORT TO:",
+        "Long Bá Khí đang trong trận!": "Long Ba Khi is already in battle!",
+        "Hãy vào phần 2 của Tàu Người Cá trước khi thách đấu Lâm Béo!": "Enter Section 2 of the Fishman Ship before challenging Lam Beo!",
+        "Không tìm thấy NPC Lâm Béo!": "Lam Beo NPC not found!",
+        "LÂM BÉO NHẬN LỜI THÁCH ĐẤU! KHOANG TÀU ĐANG BIẾN THÀNH ĐẤU TRƯỜNG!": "LAM BEO ACCEPTED THE CHALLENGE! THE SHIP COMPARTMENT IS TURNING INTO AN ARENA!",
+        "LÂM BÉO ĐẠP NÁT CỬA, VÁCH NGĂN VÀ DÒNG SÔNG!": "LAM BEO SMASHED THE DOOR, WALLS, AND RIVER!",
+        "LÂM BÉO: ĐỠ ĐƯỢC MẤY CHIÊU CỦA TAO ĐÃ!": "LAM BEO: TRY SURVIVING A FEW OF MY MOVES!",
+        "Bạn đã chém đôi Lâm Béo!": "You split Lam Beo in two!",
+        "Tàu Người Cá đã trở lại bình thường! Bạn nhận được 2 Điện Thoại Lâm Béo.": "The Fishman Ship has returned to normal! You received 2 Lam Beo Phones.",
+        "Long Bá Khí: \"Chưa đủ điều kiện thì đừng hòng vào!\"": "Long Ba Khi: \"You cannot enter until you meet the requirements!\"",
+        "Long Bá Khí đang biến hình và giáng xuống...": "Long Ba Khi is transforming and descending...",
+        "Đánh bại Long Bá Khí!": "Defeat Long Ba Khi!",
+        "Đánh bại Chuột Béo!": "Defeat Chuột Béo!",
+        "BOSS CHUỘT BÉO": "CHUỘT BÉO BOSS",
+        "BOSS LONG BÁ KHÍ": "LONG BA KHI BOSS",
+        "Boss Chuột Béo": "Chuột Béo Boss",
+        "Boss Long Bá Khí": "Long Ba Khi Boss",
+        "Boss Lâm Béo": "Lam Beo Boss",
+        "Bạn đã thắng!": "You won!",
+        "Bạn đã thua!": "You lost!",
+        "Đã nhận: ": "Received: ",
+        "Bạn nhận được ": "You received ",
+        "Không đủ ": "Not enough ",
+        "Đã mở khóa ": "Unlocked ",
+        "Đã hoàn thành ": "Completed ",
+        "Đang chờ ": "Waiting for ",
+        "đang xuất hiện...": " is appearing...",
+        "đang bay lên...": " is flying upward...",
+        "đã cắn câu!": "bit!",
+        "HP ": "HP: ",
+        " máu": " HP",
+        "Vàng:": "Gold:",
+        " Sò": " Shells",
+        "Đã hồi sinh!": "Respawned!",
+        "BẠN ĐÃ TỬ TRẬN": "YOU DIED",
+        "Hồi sinh sau ": "Respawning in ",
+        " giây...": " seconds...",
+        "NGỒI THUYỀN": "BOARD BOAT",
+        "LÁI THUYỀN": "DRIVE BOAT",
+        "BỎ QUA": "SKIP",
+        "ĐƯA": "GIVE",
+        "QUAY LẠI": "BACK",
+        "ĐÃ MỞ NÂNG CẤP 20 SÁT THƯƠNG!": "20-DAMAGE UPGRADE UNLOCKED!",
+        "Đã học Võ Người Cá": "Fishman Combat learned",
+        "Đã học Võ Máu": "Blood Combat learned",
+        "Đã mua Võ Tin12345khang! Nhấn ô 1 để trang bị.": "Tin12345khang Combat purchased! Press slot 1 to equip it.",
+        "Đã đổi được Kiếm Kiến Lửa!": "Fire Ant Sword acquired!",
+        "Đã học được Võ Điện": "Electric Combat learned",
+        "Đã sở hữu MYTHIC SWORD!": "MYTHIC SWORD acquired!",
+        "Đã nhận Cần Câu Cơ Bản.": "Basic Fishing Rod received.",
+        "Đã mua Cần Câu Cơ Bản!": "Basic Fishing Rod purchased!",
+        "Đã đổi thành: ": "Changed to: ",
+        "Bạn đã trở thành Chủ phòng mới!": "You are now the new room host!",
+        "Có người chơi mới tham gia phòng!": "A new player has joined the room!",
+        "Đã bật PvP!": "PvP enabled!",
+        "Đã tắt PvP!": "PvP disabled!",
+        "Bạn đang ở trạng thái an toàn.": "You are now safe.",
+        "Không khóa được con trỏ; giữ chuột phải để xoay camera.": "Could not lock the pointer; hold right mouse button to rotate the camera.",
+        "Giữ chuột phải để xoay camera khi Shift Lock bật.": "Hold right mouse button to rotate the camera while Shift Lock is enabled.",
+        "Nhấn Shift hoặc Esc để tắt": "Press Shift or Esc to disable",
+        "Đã lưu điểm hồi sinh tại ": "Respawn point saved at ",
+        "Đã hoàn thành bí ẩn Đảo Trung Tâm!": "Central Island mystery completed!",
+        "Bạn phải hoàn thành nhiệm vụ khôi phục điện trước khi dùng người vận chuyển!": "You must complete the power restoration quest before using the transporter!",
+        "Bạn phải hoàn thành nhiệm vụ khôi phục điện trước khi mua trái!": "You must complete the power restoration quest before buying the fruit!",
+        "Bạn phải hoàn thành bí ẩn Đảo Trung Tâm trước khi dịch chuyển!": "You must complete the Central Island mystery before teleporting!",
+        "Không thể mở cổng dịch chuyển khi nhiệm vụ thành phố đang diễn ra!": "You cannot open a teleport portal while the city quest is active!",
+        "Bạn cần ": "You need ",
+        " để ": " to ",
+        " trước!": " first!",
+        "đã được mở!": " has been opened!",
+        "đã hoàn thành!": " completed!",
+        "Đang kết nối...": "Connecting...",
+        "Đã kết nối!": "Connected!",
+        "Kết nối thất bại!": "Connection failed!",
+        "Đã ngắt kết nối.": "Disconnected."
+    });
+
+    const processText = (node) => {
+        if (!node || node.nodeType !== Node.TEXT_NODE || !node.parentElement) return;
+        if (node.parentElement.closest('#character-select-panel,script,style,textarea')) return;
+        const current = node.nodeValue;
+        let original = this._goLanguageOriginalText.get(node);
+        const last = this._goLanguageLastText.get(node);
+        if (original === undefined || (last !== undefined && current !== last)) {
+            original = current;
+            this._goLanguageOriginalText.set(node, original);
+        } else if (last === undefined) {
+            original = current;
+            this._goLanguageOriginalText.set(node, original);
+        }
+        if (this.getLanguage() === 'vi') {
+            if (node.nodeValue !== original) node.nodeValue = original;
+            this._goLanguageLastText.set(node, original);
+            return;
+        }
+        const translated = this.translateGameText(original);
+        if (translated !== node.nodeValue) node.nodeValue = translated;
+        this._goLanguageLastText.set(node, translated);
+    };
+    const processElement = (root) => {
+        if (!root) return;
+        if (root.nodeType === Node.TEXT_NODE) { processText(root); return; }
+        if (root.nodeType !== Node.ELEMENT_NODE && root !== document.body) return;
+        if (root.nodeType === Node.ELEMENT_NODE && root.closest && root.closest('#character-select-panel')) return;
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        let node;
+        while ((node = walker.nextNode())) processText(node);
+        if (root.nodeType === Node.ELEMENT_NODE) {
+            const attrs = ['placeholder','title','aria-label'];
+            const elements = [root, ...root.querySelectorAll('*')];
+            for (const el of elements) {
+                if (el.closest && el.closest('#character-select-panel')) continue;
+                let originals = this._goLanguageOriginalAttrs.get(el);
+                if (!originals) { originals = {}; this._goLanguageOriginalAttrs.set(el, originals); }
+                let lasts = this._goLanguageLastAttrs.get(el);
+                if (!lasts) { lasts = {}; this._goLanguageLastAttrs.set(el, lasts); }
+                for (const attr of attrs) {
+                    if (!el.hasAttribute(attr)) continue;
+                    const value = el.getAttribute(attr);
+                    if (originals[attr] === undefined || (lasts[attr] !== undefined && value !== lasts[attr])) originals[attr] = value;
+                    const next = this.getLanguage() === 'en' ? this.translateGameText(originals[attr]) : originals[attr];
+                    if (value !== next) el.setAttribute(attr, next);
+                    lasts[attr] = next;
+                }
+            }
+        }
+    };
+    this._goLanguageProcessElement = processElement;
+    processElement(document.body);
+    if (this._goLanguageObserver) this._goLanguageObserver.disconnect();
+    this._goLanguageObserver = new MutationObserver((records) => {
+        for (const record of records) {
+            if (record.type === 'characterData') processText(record.target);
+            else for (const added of record.addedNodes) processElement(added);
+        }
+    });
+    this._goLanguageObserver.observe(document.body, {subtree:true,childList:true,characterData:true});
+    document.documentElement.lang = this.getLanguage();
+    if (!window.__goLanguageCanvasTextPatched) {
+        window.__goLanguageCanvasTextPatched = true;
+        const game = this;
+        const canvasProto = CanvasRenderingContext2D.prototype;
+        const originalFillText = canvasProto.fillText;
+        const originalStrokeText = canvasProto.strokeText;
+        canvasProto.fillText = function(text, ...args) {
+            return originalFillText.call(this, game.translateGameText(text), ...args);
+        };
+        canvasProto.strokeText = function(text, ...args) {
+            return originalStrokeText.call(this, game.translateGameText(text), ...args);
+        };
+    }
+};
+Game.prototype.translateGameText = function(value) {
+    if (this.getLanguage() !== 'en' || !value) return value;
+    let result = String(value);
+    const keys = this._goLanguageKeys || (this._goLanguageKeys = Object.keys(this._goLanguageMap).sort((a,b) => b.length-a.length));
+    for (const key of keys) {
+        if (result.includes(key)) result = result.split(key).join(this._goLanguageMap[key]);
+    }
+    return result;
+};
+Game.prototype.setLanguage = function(language) {
+    const next = language === 'en' ? 'en' : 'vi';
+    localStorage.setItem('grand_ocean_language', next);
+    document.documentElement.lang = next;
+    if (this.p && this.p.showInv && this.p.invTab === 'Settings') {
+        this.renderInv();
+    }
+    if (this._goLanguageProcessElement) this._goLanguageProcessElement(document.body);
+    this.showMsg(next === 'en' ? 'Language changed to English.' : 'Đã chuyển ngôn ngữ sang tiếng Việt.');
+};
+
 const G = new Game();
+G.initLanguageSystem();
 </script>
 </body>
 </html>
+
