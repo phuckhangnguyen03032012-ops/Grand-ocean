@@ -2047,9 +2047,10 @@ class Game {
         this.scene.fog = new THREE.FogExp2(0x0a3d62, 0.00018);
 
         this.camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 10, 15000);
-        this.renderer = new THREE.WebGLRenderer({ canvas: this.cvs, antialias: !this.isMobile });
+        this.renderer = new THREE.WebGLRenderer({ canvas: this.cvs, antialias: !this.isMobile && !this.performanceMode });
         this.renderer.setSize(window.innerWidth, window.innerHeight);
-        this.renderer.setPixelRatio(this.isMobile ? 1 : Math.min(window.devicePixelRatio, 2));
+        this.normalRenderPixelRatio = this.isMobile ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+        this.renderer.setPixelRatio(this.performanceMode ? 1 : this.normalRenderPixelRatio);
 
         const hemiLight = new THREE.HemisphereLight(0xffffff, 0x1e3799, 0.85);
         this.scene.add(hemiLight);
@@ -3827,6 +3828,12 @@ class Game {
         this.performanceMode = next;
         try { localStorage.setItem('grand_ocean_performance_mode_v1', next ? '1' : '0'); } catch (error) {}
         this.setOceanFishLabelMode(next);
+        // Chỉ hạ chất lượng render khi bật; khi tắt trả đúng DPR ban đầu của bản hiện tại.
+        if (this.renderer) {
+            this.renderer.setPixelRatio(next ? 1 : (this.normalRenderPixelRatio || (this.isMobile ? 1 : Math.min(window.devicePixelRatio || 1, 2))));
+            this.renderer.setSize(window.innerWidth, window.innerHeight, false);
+        }
+        this.resizePerformanceRain(next ? 140 : (this.isMobile ? 220 : 440));
         if (!next) {
             // Trả lại trạng thái hiển thị đầy đủ của bản gốc khi tắt tối ưu.
             const cityLocked = this.isCityMysteryLocked();
@@ -3835,7 +3842,7 @@ class Game {
             if (this.cityGroup && !this.cityCollapseDone) this.cityGroup.visible = true;
         } else {
             this.lastPerformanceIslandCullAt = 0;
-            this.updatePerformanceIslandVisibility(true);
+            this.updatePerformanceIslandVisibility(this.isCityMysteryLocked());
         }
         this.updateSettingsUI();
         this.showMsg(next ? '🚀 ĐÃ BẬT TỐI ƯU HIỆU NĂNG!' : '🎨 ĐÃ TẮT TỐI ƯU — ĐỒ HỌA TRỞ VỀ NHƯ BẢN GỐC.');
@@ -12925,6 +12932,40 @@ let leafColor = '#2ecc71';
         }
     }
 
+    resizePerformanceRain(requestedCount) {
+        if (!this.rainGeometry || !this.rainPoints || !this.rainGeometry.attributes.position) return;
+        const target = Math.max(1, Math.floor(Number(requestedCount) || 1));
+        const oldAttribute = this.rainGeometry.attributes.position;
+        const oldCapacity = oldAttribute.count;
+        if (!this.rainRelX || this.rainRelX.length < target) {
+            const oldX = this.rainRelX || new Float32Array(0);
+            const oldZ = this.rainRelZ || new Float32Array(0);
+            const nextX = new Float32Array(target);
+            const nextZ = new Float32Array(target);
+            nextX.set(oldX.subarray(0, Math.min(oldX.length, target)));
+            nextZ.set(oldZ.subarray(0, Math.min(oldZ.length, target)));
+            for (let i = oldX.length; i < target; i++) {
+                nextX[i] = (Math.random() - 0.5) * 1500;
+                nextZ[i] = (Math.random() - 0.5) * 1500;
+            }
+            this.rainRelX = nextX;
+            this.rainRelZ = nextZ;
+        }
+        if (oldCapacity < target) {
+            const positions = new Float32Array(target * 3);
+            positions.set(oldAttribute.array.subarray(0, oldAttribute.array.length));
+            for (let i = oldCapacity; i < target; i++) {
+                positions[i * 3] = this.p.x + this.rainRelX[i];
+                positions[i * 3 + 1] = 120 + Math.random() * 780;
+                positions[i * 3 + 2] = this.p.y + this.rainRelZ[i];
+            }
+            this.rainGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        }
+        this.rainCount = target;
+        this.rainGeometry.setDrawRange(0, target);
+        this.rainGeometry.attributes.position.needsUpdate = true;
+    }
+
     initWorldWeather() {
         const now = Date.now();
         this.dayCycleDurationMs = 600000; // 10 phút cho một ngày và một đêm trong game.
@@ -17075,6 +17116,15 @@ let leafColor = '#2ecc71';
                 delete meshObj.cityMysterySavedRootVisible;
                 delete meshObj.cityMysterySavedLabelVisible;
             }
+            // Nếu entity vừa ra khỏi vùng hiển thị ở frame trước, khôi phục trạng thái
+            // gốc trước khi áp dụng quy tắc tàu/đảo và khoảng cách của frame hiện tại.
+            if (meshObj.performanceDistanceHidden) {
+                meshObj.root.visible = meshObj.performanceSavedRootVisible !== false;
+                if (meshObj.label) meshObj.label.visible = meshObj.performanceSavedLabelVisible !== false;
+                meshObj.performanceDistanceHidden = false;
+                delete meshObj.performanceSavedRootVisible;
+                delete meshObj.performanceSavedLabelVisible;
+            }
             if (e.inFishmanShip) {
                 const innerLocked = e.shipSection === 'inner' && !this.p.fishShipGateOpen;
                 const inShipRange = showFishShip && (this.p.inFishmanShip || shipDistance <= 2000);
@@ -17085,6 +17135,20 @@ let leafColor = '#2ecc71';
                 meshObj.root.visible = inShipRange && !innerLocked && !hiddenLambeoNpc && !hiddenLambeoBoss && !evacuatedForLamBeo;
                 if (meshObj.label) meshObj.label.visible = meshObj.root.visible && (this.p.inFishmanShip || shipDistance <= 2000);
                 if (!meshObj.root.visible) return;
+            }
+            // Chế độ hiệu năng ẩn NPC, quái và boss ở xa; không xóa entity nên
+            // AI, nhiệm vụ, va chạm và trạng thái chiến đấu vẫn được giữ nguyên.
+            if (this.performanceMode && (e.type === 'npc' || e.type === 'mob' || e.type === 'boss')) {
+                const dx = (Number(e.x) || 0) - this.p.x;
+                const dz = (Number(e.y) || 0) - this.p.y;
+                if (dx * dx + dz * dz > 3600 * 3600) {
+                    meshObj.performanceSavedRootVisible = meshObj.root.visible;
+                    meshObj.performanceSavedLabelVisible = meshObj.label ? meshObj.label.visible : true;
+                    meshObj.performanceDistanceHidden = true;
+                    meshObj.root.visible = false;
+                    if (meshObj.label) meshObj.label.visible = false;
+                    return;
+                }
             }
             if (e.type === 'npc' && e.inFishmanShip) {
                 if (e.lamBeoRevealStarted && e.lamBeoRevealBaseScale) {
@@ -17278,7 +17342,9 @@ let leafColor = '#2ecc71';
 
             const localCanSeeUnderwaterPlayers = this.p.inFishmanShip || (this.isPlayerAtSea() && Number(this.p.seaDepth || 0) > 15);
             const remoteOnCityIsland = targetX >= CITY_ISLAND.x && targetX <= CITY_ISLAND.x + CITY_ISLAND.w && targetZ >= CITY_ISLAND.y && targetZ <= CITY_ISLAND.y + CITY_ISLAND.h;
-            rig.root.visible = (!o.isAtSea || localCanSeeUnderwaterPlayers) && (!cityIsolationActive || remoteOnCityIsland);
+            const remoteDistanceVisible = !this.performanceMode ||
+                ((targetX - this.p.x) * (targetX - this.p.x) + (targetZ - this.p.y) * (targetZ - this.p.y) <= 3600 * 3600);
+            rig.root.visible = remoteDistanceVisible && (!o.isAtSea || localCanSeeUnderwaterPlayers) && (!cityIsolationActive || remoteOnCityIsland);
             if (!rig.root.visible) continue;
 
             const hp = Math.max(0, Math.min(Number(o.maxHp) || 1, Number(o.hp) || 0));
@@ -17912,4 +17978,3 @@ G.initLanguageSystem();
 </script>
 </body>
 </html>
-
