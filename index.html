@@ -242,6 +242,36 @@
         .skill-slot { width: 72px; height: 64px; background: rgba(34,34,34,0.9); border: 3px solid #555; border-radius: 8px; display: flex; flex-direction: column; justify-content: center; align-items: center; cursor: pointer; font-weight: bold; font-size: 10px; text-align: center; color: #ccc; -webkit-touch-callout: none; transition: all 0.2s; padding: 2px; line-height: 1.25; }
         .skill-slot.equipped { border-color: var(--gold); background: #5d2a2a; color: #fff; transform: translateY(-5px); box-shadow: 0 4px 12px rgba(241, 196, 15, 0.35); }
         #mini-map { position: absolute; top: 10px; right: 10px; width: 100px; height: 100px; border: 2px solid var(--gold); background: #0c2461; }
+
+        /* Điện ảnh mở màn: chỉ phủ lên thế giới trong lúc nhân vật giáng xuống. */
+        #intro-cinematic-overlay {
+            position:absolute; inset:0; z-index:40000; display:none; align-items:flex-end; justify-content:center;
+            box-sizing:border-box; padding:clamp(18px,4vh,42px) 16px; pointer-events:none;
+            background:linear-gradient(180deg,rgba(0,10,25,.22),transparent 35%,transparent 65%,rgba(0,8,20,.46));
+        }
+        #intro-cinematic-overlay.active { display:flex; }
+        #intro-cinematic-caption { max-width:min(760px,92vw); text-align:center; margin-bottom:clamp(5px,1.5vh,14px); display:flex; flex-direction:column; align-items:center; gap:3px; }
+        #intro-cinematic-island-name { min-height:12px; color:rgba(255,255,255,.92); font-size:clamp(9px,1.2vw,12px); font-weight:900; letter-spacing:1.6px; text-shadow:0 2px 8px #00101e,0 0 12px rgba(130,210,255,.45); }
+        #intro-cinematic-title { color:rgba(255,244,194,.78); font-size:10px; font-weight:900; letter-spacing:2px; text-shadow:0 2px 8px #00101e,0 0 12px rgba(255,205,65,.28); }
+        #intro-cinematic-subtitle { display:none !important; }
+        #intro-cinematic-skip {
+            position:absolute; top:max(18px,env(safe-area-inset-top)); right:max(18px,env(safe-area-inset-right));
+            min-width:112px; min-height:42px; padding:9px 15px; border:1px solid rgba(255,230,150,.95); border-radius:24px;
+            color:#fff7d6; background:rgba(4,18,32,.76); font-size:11px; font-weight:1000; letter-spacing:1px;
+            box-shadow:0 0 18px rgba(255,199,61,.3),inset 0 0 12px rgba(255,255,255,.08); cursor:pointer; pointer-events:auto;
+            backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px);
+        }
+        #intro-cinematic-skip:active { transform:scale(.96); background:rgba(120,83,12,.9); }
+        #stage.go-cinematic-active > .ui,
+        #stage.go-cinematic-active > #game-msg,
+        #stage.go-cinematic-active > #weather-flash,
+        #stage.go-cinematic-active > #npc-interact-prompt,
+        #stage.go-cinematic-active > #fishing-hud,
+        #stage.go-cinematic-active > #fps-hud,
+        #stage.go-cinematic-active > #cam-hint,
+        #stage.go-cinematic-active > #island-notice { visibility:hidden !important; }
+        #stage.go-cinematic-active > #intro-cinematic-overlay { visibility:visible !important; }
+
         #start-screen { position: absolute; inset: 0; background: linear-gradient(135deg, #0a3d62 0%, #000 100%); display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 10000; }
         #character-select-panel {
             position:absolute; inset:0; z-index:8; display:none; align-items:center; justify-content:center;
@@ -886,6 +916,14 @@
 
 <div id="stage">
     <canvas id="gameCanvas"></canvas>
+    <div id="intro-cinematic-overlay" aria-live="polite">
+        <button id="intro-cinematic-skip" type="button" onclick="G.skipIntroCinematic()">BỎ QUA ▸</button>
+        <div id="intro-cinematic-caption">
+            <div id="intro-cinematic-island-name"></div>
+            <div id="intro-cinematic-title">GRAND OCEAN</div>
+            <div id="intro-cinematic-subtitle"></div>
+        </div>
+    </div>
     <div id="weather-flash" aria-hidden="true"></div>
     <div id="cam-hint">🖱️ Kéo trái-phải để xoay, kéo lên để ngẩng và kéo xuống để cúi camera</div>
     <div id="top-right-ui">
@@ -2136,6 +2174,8 @@ class Game {
             selectedBoatType: 'sail', isDrivingBoat: false,
             boatDockIslandId: null, boatX: null, boatY: null
         };
+        // Mây và đàn chim bay trang trí bầu trời; được tắt hoàn toàn trong chế độ hiệu năng.
+        this.skyAmbience = this.createSkyAmbience();
         this.others = {}; this.otherMeshes = {}; this.entMeshes = {};
         this.peer = null; this.conns = []; this.peerConns = {}; this.isHost = false;
         this.isRoomHost = true; this.currentHostId = null; this.lastMobSync = 0; this.mobCounter = 0;
@@ -2869,6 +2909,7 @@ class Game {
         this.pRig.label.updateLabel((this.p.pvp ? '⚔️ ' : '') + this.p.name);
         document.getElementById('character-select-panel').style.display = 'none';
         document.getElementById('start-screen').style.display = 'none';
+        this.startIntroCinematic();
         if (!this.isRunning) {
             this.isRunning = true;
             this.loop();
@@ -2935,6 +2976,7 @@ class Game {
         // Chạm/click trực tiếp vào NPC đang ở gần sẽ mở hội thoại;
         // click vào phần còn lại của màn hình vẫn giữ thao tác đánh thường.
         this.cvs.addEventListener('mousedown', (e) => {
+            if (this.introCinematic) { e.preventDefault(); return; }
             if (e.button === 0) {
                 e.preventDefault();
                 // Chặn mouse event giả lập ngay sau một lần chạm trên màn hình cảm ứng.
@@ -2993,6 +3035,7 @@ class Game {
 
         this.cvs.style.touchAction = 'none';
         this.cvs.addEventListener('touchstart', (e) => {
+            if (this.introCinematic) { if (e.cancelable) e.preventDefault(); return; }
             // Hai ngón tay trên mặt biển: khoảng cách tăng sẽ lùi camera,
             // khoảng cách giảm sẽ tiến camera và có thể chuyển sang góc nhìn thứ nhất.
             if (e.touches && e.touches.length >= 2) {
@@ -3826,6 +3869,7 @@ class Game {
         const next = !!enabled;
         if (this.performanceMode === next) { this.updateSettingsUI(); return; }
         this.performanceMode = next;
+        if (this.skyAmbience) this.skyAmbience.visible = !next;
         try { localStorage.setItem('grand_ocean_performance_mode_v1', next ? '1' : '0'); } catch (error) {}
         this.setOceanFishLabelMode(next);
         // Chỉ hạ chất lượng render khi bật; khi tắt trả đúng DPR ban đầu của bản hiện tại.
@@ -4529,6 +4573,7 @@ class Game {
     init() {
         window.addEventListener('resize', () => this.resize());
         window.addEventListener('keydown', e => { 
+            if (this.introCinematic) { this.keys = {}; return; }
             let key = e.key.toLowerCase(); this.keys[key] = true; 
             const typing = e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable);
             if ((key === ' ' || key === 'e') && !typing && this.isPlayerAtSea()) e.preventDefault();
@@ -4549,13 +4594,13 @@ class Game {
             if (e.key === 'Escape' && this.summonTargeting) { e.preventDefault(); this.cancelSummonAim(); }
         });
         this.cvs.addEventListener('pointermove', e => this.moveSummonAim(e));
-        this.cvs.addEventListener('pointerdown', e => this.handleSummonAimPointer(e), true);
+        this.cvs.addEventListener('pointerdown', e => { if (this.introCinematic) { e.preventDefault(); return; } this.handleSummonAimPointer(e); }, true);
         
         const setupMobileBtn = (id, key) => { const el = document.getElementById(id); if (!el) return; el.addEventListener('touchstart', (e) => { e.preventDefault(); this.keys[key] = true; el.style.background = "rgba(255,255,255,0.4)"; }, { passive: false }); const stopTrigger = (e) => { e.preventDefault(); this.keys[key] = false; el.style.background = ""; }; el.addEventListener('touchend', stopTrigger, { passive: false }); el.addEventListener('touchcancel', stopTrigger, { passive: false }); };
         setupMobileBtn('btn-up', 'w'); setupMobileBtn('btn-down', 's'); setupMobileBtn('btn-left', 'a'); setupMobileBtn('btn-right', 'd');
         this.setupMobileJoystick();
         this.applyMobileControlMode();
-        const setupActionBtn = (id, fn) => { const el = document.getElementById(id); if(el) el.addEventListener('touchstart', (e) => { e.preventDefault(); fn(); }, { passive: false }); };
+        const setupActionBtn = (id, fn) => { const el = document.getElementById(id); if(el) el.addEventListener('touchstart', (e) => { e.preventDefault(); if (this.introCinematic) return; fn(); }, { passive: false }); };
         setupActionBtn('btn-attack', () => this.handleAttack()); setupActionBtn('skill-z-btn', () => this.handleSkillZ()); setupActionBtn('skill-x-btn', () => this.handleSkillX()); setupActionBtn('skill-c-btn', () => this.handleSkillC()); setupActionBtn('skill-f-btn', () => this.toggleFireFruitFlight()); setupActionBtn('btn-dash', () => this.dash()); setupActionBtn('btn-haki', () => this.toggleHaki());
 
         DB.ISLANDS.forEach(is => {
@@ -5328,6 +5373,1157 @@ class Game {
 
     showMsg(text) { const container = document.getElementById('game-msg'); const msg = document.createElement('div'); msg.className = 'msg-item'; msg.innerText = text; container.appendChild(msg); setTimeout(() => msg.remove(), 3000); }
     startGame() { this.openCharacterSelect(); }
+
+    createIntroGoldenWings() {
+        if (!this.pRig || !this.pRig.root) return null;
+        const wings = new THREE.Group();
+        wings.name = 'intro-golden-wings';
+        const featherGeo = new THREE.SphereGeometry(1, 9, 7);
+        const goldMat = new THREE.MeshStandardMaterial({ color:0xffd84d, emissive:0x9b5d00, emissiveIntensity:0.42, metalness:0.48, roughness:0.32 });
+        const brightMat = new THREE.MeshStandardMaterial({ color:0xfff0a1, emissive:0xb87912, emissiveIntensity:0.28, metalness:0.35, roughness:0.38 });
+        const hinges = [];
+        for (const side of [-1, 1]) {
+            const hinge = new THREE.Group();
+            hinge.position.set(side * 10, 34, -8);
+            wings.add(hinge);
+            hinges.push({ group:hinge, side });
+            const base = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), brightMat);
+            base.scale.set(10, 17, 4);
+            base.position.set(side * 5, 4, 0);
+            hinge.add(base);
+            for (let i = 0; i < 7; i++) {
+                const feather = new THREE.Mesh(featherGeo, i % 3 === 0 ? brightMat : goldMat);
+                const spread = 10 + i * 5.6;
+                feather.position.set(side * spread, 8 + i * 2.4, -1 - i * 0.65);
+                feather.scale.set(7.2 - i * 0.35, 24 - i * 1.05, 3.1);
+                feather.rotation.z = side * (0.12 + i * 0.065);
+                hinge.add(feather);
+            }
+        }
+        this.pRig.root.add(wings);
+        wings.userData.hinges = hinges;
+        wings.userData.featherGeometry = featherGeo;
+        wings.userData.baseGeometry = wings.children[0] && wings.children[0].children[0] ? wings.children[0].children[0].geometry : null;
+        wings.userData.materials = [goldMat, brightMat];
+        this.pRig.introGoldenWings = wings;
+        return wings;
+    }
+
+    createSkyAmbience() {
+        const group = new THREE.Group();
+        group.name = 'grand-ocean-sky-ambience';
+        const cloudGeometry = new THREE.SphereGeometry(1, 10, 7);
+        const cloudMaterial = new THREE.MeshLambertMaterial({
+            // Mây trắng rõ, không ám xanh khi nhìn dưới ánh sáng ban ngày.
+            color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false
+        });
+        const cloudPuffs = [];
+        // Bốn cụm mây lớn, đặt lệch nhau để bầu trời không bị lặp thành một hàng.
+        for (let cluster = 0; cluster < 5; cluster++) {
+            const centerX = (cluster - 2) * 760 + (cluster % 2) * 170;
+            const centerZ = (cluster % 2 ? -1 : 1) * (420 + (cluster % 3) * 170);
+            const puffCount = 7;
+            for (let i = 0; i < puffCount; i++) {
+                const angle = (i / puffCount) * Math.PI * 2;
+                const radius = i === 0 ? 0 : 95 + (i % 3) * 28;
+                const puff = new THREE.Mesh(cloudGeometry, cloudMaterial);
+                const size = i === 0 ? 155 : 105 + (i % 3) * 22;
+                puff.position.set(centerX + Math.cos(angle) * radius, 1120 + (i % 3) * 12, centerZ + Math.sin(angle) * radius * 0.68);
+                puff.scale.set(size * 1.65, size * 0.48, size * 1.05);
+                group.add(puff);
+                cloudPuffs.push({ mesh: puff, baseX: puff.position.x, baseY: puff.position.y, baseZ: puff.position.z, phase: cluster * 1.7 + i * 0.8 });
+            }
+        }
+
+        const birdMaterial = new THREE.MeshBasicMaterial({ color: 0x243747, side: THREE.DoubleSide });
+        const birdBodyGeometry = new THREE.SphereGeometry(1, 7, 5);
+        const birdWingGeometry = new THREE.BoxGeometry(30, 2.2, 7);
+        const birds = [];
+        for (let i = 0; i < 8; i++) {
+            const bird = new THREE.Group();
+            const body = new THREE.Mesh(birdBodyGeometry, birdMaterial);
+            body.scale.set(2.2, 1.8, 7.5);
+            bird.add(body);
+            const left = new THREE.Group();
+            const right = new THREE.Group();
+            left.position.set(-2, 1, 0);
+            right.position.set(2, 1, 0);
+            const leftWing = new THREE.Mesh(birdWingGeometry, birdMaterial);
+            const rightWing = new THREE.Mesh(birdWingGeometry, birdMaterial);
+            leftWing.position.x = -13;
+            rightWing.position.x = 13;
+            left.add(leftWing);
+            right.add(rightWing);
+            bird.add(left, right);
+            bird.position.set(-1150 + i * 115, 900 + Math.sin(i * 1.3) * 38, -560 + (i % 4) * 280);
+            bird.scale.setScalar(0.72 + (i % 3) * 0.12);
+            group.add(bird);
+            birds.push({ bird, left, right, phase: i * 0.83, baseY: bird.position.y, baseZ: bird.position.z, speed: 0.34 + (i % 4) * 0.055 });
+        }
+        group.userData.cloudGeometry = cloudGeometry;
+        group.userData.cloudMaterial = cloudMaterial;
+        group.userData.cloudPuffs = cloudPuffs;
+        group.userData.birdMaterial = birdMaterial;
+        group.userData.birdBodyGeometry = birdBodyGeometry;
+        group.userData.birdWingGeometry = birdWingGeometry;
+        group.userData.birds = birds;
+        group.visible = !this.performanceMode;
+        this.scene.add(group);
+        return group;
+    }
+
+    updateSkyAmbience(now = performance.now()) {
+        const sky = this.skyAmbience;
+        if (!sky) return;
+        const underwater = this.isPlayerAtSea && this.isPlayerAtSea();
+        const insideBuilding = this.isInsideMainHouse && this.isInsideMainHouse();
+        // Mây và chim vẫn tồn tại khi người chơi lặn xuống nước; chỉ ẩn trong
+        // chế độ hiệu năng, cinematic, tàu cá hoặc bên trong nhà.
+        const visible = !this.performanceMode && !this.introCinematic && !this.p.inFishmanShip && !insideBuilding;
+        sky.visible = visible;
+        if (!visible) return;
+        sky.position.set(this.p.x, 0, this.p.y);
+        const t = now * 0.001;
+        (sky.userData.cloudPuffs || []).forEach(cloud => {
+            cloud.mesh.position.x = cloud.baseX + Math.sin(t * 0.08 + cloud.phase) * 34;
+            cloud.mesh.position.y = cloud.baseY + Math.sin(t * 0.22 + cloud.phase) * 7;
+            cloud.mesh.position.z = cloud.baseZ + Math.cos(t * 0.07 + cloud.phase) * 22;
+        });
+        (sky.userData.birds || []).forEach((item, index) => {
+            const travel = ((t * item.speed * 115 + index * 285 + 1150) % 2300) - 1150;
+            item.bird.position.x = travel;
+            item.bird.position.y = item.baseY + Math.sin(t * 1.5 + item.phase) * 24;
+            item.bird.position.z = item.baseZ + Math.sin(t * 0.42 + item.phase) * 55;
+            item.bird.rotation.y = 0.08 + Math.sin(t * 0.35 + item.phase) * 0.1;
+            const flap = Math.sin(t * 8.5 + item.phase) * 0.58;
+            item.left.rotation.z = flap;
+            item.right.rotation.z = -flap;
+        });
+    }
+
+    createIntroClouds(x, z, floorY) {
+        // Một tầng mây duy nhất nằm cao hơn đàn chim; nhân vật chỉ xuyên qua tầng này một lần.
+        const group = new THREE.Group();
+        group.name = 'intro-cinematic-single-cloud-bank';
+        group.position.set(x, floorY + 2850, z);
+        const geometry = new THREE.SphereGeometry(1, 12, 9);
+        const material = new THREE.MeshLambertMaterial({
+            color: 0xffffff, transparent: true, opacity: 0.94, depthWrite: false
+        });
+        const puffs = 25;
+        for (let i = 0; i < puffs; i++) {
+            const puff = new THREE.Mesh(geometry, material);
+            const angle = (i / puffs) * Math.PI * 2;
+            const radius = i < 9 ? 25 + (i % 3) * 34 : 150 + (i % 5) * 43;
+            const size = i < 9 ? 180 + (i % 3) * 24 : 135 + (i % 4) * 30;
+            puff.position.set(Math.cos(angle) * radius, Math.sin(i * 1.7) * 23, Math.sin(angle) * radius * 0.82);
+            puff.scale.set(size * 1.55, size * 0.62, size * 1.15);
+            group.add(puff);
+        }
+        this.scene.add(group);
+        group.userData.geometry = geometry;
+        group.userData.material = material;
+        group.userData.crossingY = floorY + 2850;
+        group.visible = false;
+        this.introCloudGroup = group;
+        return group;
+    }
+
+    createIntroBirds(x, z) {
+        const group = new THREE.Group();
+        group.name = 'intro-cinematic-birds';
+        const darkMaterial = new THREE.MeshBasicMaterial({ color: 0x182735, side: THREE.DoubleSide });
+        const bodyGeometry = new THREE.SphereGeometry(1, 7, 5);
+        const wingGeometry = new THREE.BoxGeometry(34, 2.5, 8);
+        const birds = [];
+        for (let i = 0; i < 7; i++) {
+            const bird = new THREE.Group();
+            const body = new THREE.Mesh(bodyGeometry, darkMaterial);
+            body.scale.set(2.6, 2.1, 9.5);
+            bird.add(body);
+            const left = new THREE.Group();
+            const right = new THREE.Group();
+            left.position.set(-2.5, 1.5, 0);
+            right.position.set(2.5, 1.5, 0);
+            const leftWing = new THREE.Mesh(wingGeometry, darkMaterial);
+            const rightWing = new THREE.Mesh(wingGeometry, darkMaterial);
+            leftWing.position.x = -15;
+            rightWing.position.x = 15;
+            left.add(leftWing);
+            right.add(rightWing);
+            bird.add(left, right);
+            bird.position.set((i - 3) * 48, Math.sin(i * 1.9) * 28, Math.cos(i * 1.3) * 58);
+            bird.scale.setScalar(0.72 + (i % 3) * 0.12);
+            group.add(bird);
+            birds.push({ bird, left, right, phase: i * 0.72 });
+        }
+        group.position.set(x - 520, 1980, z - 190);
+        group.visible = false;
+        group.userData.birds = birds;
+        group.userData.baseY = 1980;
+        group.userData.baseX = x - 520;
+        group.userData.baseZ = z - 190;
+        group.userData.bodyGeometry = bodyGeometry;
+        group.userData.wingGeometry = wingGeometry;
+        group.userData.material = darkMaterial;
+        this.scene.add(group);
+        this.introBirdGroup = group;
+        return group;
+    }
+
+    prepareIntroNpcChoreography() {
+        const states = [];
+        (this.ents || []).forEach(entity => {
+            if (!entity || entity.type !== 'npc') return;
+            const mesh = this.entMeshes && this.entMeshes[entity.id];
+            if (!mesh || !mesh.root) return;
+            const root = mesh.root;
+            const armL = root.getObjectByName('character-arm-left');
+            const armR = root.getObjectByName('character-arm-right');
+            const head = root.children.find(child => child && child.geometry && child.geometry.type === 'BoxGeometry' &&
+                child.position && Math.abs(child.position.y - 43) < 0.1);
+            const legMeshes = root.children.filter(child => child && child.geometry && child.geometry.type === 'BoxGeometry' &&
+                child.position && Math.abs(child.position.y - 7) < 0.1);
+            const rod = root.getObjectByName('character-fishing-rod');
+            const line = rod ? rod.children.find(child => child && child.isLine) : null;
+            states.push({
+                entity, root, label: mesh.label || null,
+                position: root.position.clone(), rotation: root.rotation.clone(), scale: root.scale.clone(),
+                visible: root.visible, labelVisible: mesh.label ? mesh.label.visible : true,
+                head, headRotation: head ? head.rotation.clone() : null,
+                armL, armR, armLRotation: armL ? armL.rotation.clone() : null,
+                armRRotation: armR ? armR.rotation.clone() : null,
+                legMeshes, legRotations: legMeshes.map(leg => leg.rotation.clone()),
+                rod, rodVisible: rod ? rod.visible : false, rodRotation: rod ? rod.rotation.clone() : null,
+                line, lineVisible: line ? line.visible : false
+            });
+            if (mesh.label) mesh.label.visible = false;
+        });
+
+        const makeGroup = list => {
+            if (!list.length) return { members: [], centerX: 0, centerZ: 0 };
+            const centerX = list.reduce((sum, item) => sum + item.position.x, 0) / list.length;
+            const centerZ = list.reduce((sum, item) => sum + item.position.z, 0) / list.length;
+            return { members: list, centerX, centerZ };
+        };
+        const islandGroups = DB.ISLANDS.map(island => makeGroup(states.filter(state =>
+            state.entity.is && state.entity.is.id === island.id
+        )));
+        const ratGroup = makeGroup(states.filter(state => state.entity.is && state.entity.is.id === RAT_TERRITORY.id));
+        const cityMembers = states.filter(state => state.entity.is && state.entity.is.id === CITY_ISLAND.id);
+        const cityGroup = makeGroup(cityMembers);
+        cityGroup.centerX = CITY_ISLAND.spawnX;
+        cityGroup.centerZ = CITY_ISLAND.spawnY;
+        cityMembers.forEach(state => { state.root.visible = true; });
+
+        // Một NPC trên Đảo Sa Mạc được dựng cần câu để cảnh câu cá có chuyển động thật.
+        const fisherGroup = islandGroups[2];
+        if (fisherGroup && fisherGroup.members.length) {
+            const fisher = fisherGroup.members[0];
+            if (fisher.rod) fisher.rod.visible = true;
+            if (fisher.line) fisher.line.visible = true;
+        }
+
+        // Nhãn NPC/quái/Boss đều được ẩn trong phim; chỉ còn tên đảo và tên game ở HUD phim.
+        const savedOtherLabels = [];
+        Object.values(this.entMeshes || {}).forEach(mesh => {
+            if (!mesh || !mesh.label || states.some(state => state.label === mesh.label)) return;
+            savedOtherLabels.push({ label: mesh.label, visible: mesh.label.visible });
+            mesh.label.visible = false;
+        });
+
+        const savedCityMeshes = [];
+        [this.cityMainRoof, this.blueHouseRoof, this.blueHouseWalls].forEach(meshList => {
+            (meshList || []).forEach(mesh => {
+                savedCityMeshes.push({ mesh, visible: mesh.visible });
+                mesh.visible = false;
+            });
+        });
+        return { states, islandGroups, ratGroup, cityGroup, savedCityMeshes, savedOtherLabels };
+    }
+
+    attachIntroSummonStaff(state) {
+        if (!state || !state.armR || state.introStaff) return null;
+        const staff = new THREE.Group();
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.8, 66, 8), new THREE.MeshLambertMaterial({ color:0x4b286b }));
+        pole.position.y = 30;
+        const gem = new THREE.Mesh(new THREE.OctahedronGeometry(9, 0), new THREE.MeshBasicMaterial({ color:0xe6a6ff }));
+        gem.position.y = 65;
+        const halo = new THREE.Mesh(new THREE.TorusGeometry(11, 1.5, 7, 22), new THREE.MeshBasicMaterial({ color:0xf1c6ff }));
+        halo.position.y = 65; halo.rotation.x = Math.PI / 2;
+        staff.add(pole, gem, halo);
+        staff.position.set(0, -13, 3);
+        staff.rotation.z = -0.12;
+        state.armR.add(staff);
+        state.introStaff = staff;
+        return staff;
+    }
+
+    createIntroIslandEffects() {
+        const effects = {};
+        DB.ISLANDS.forEach(island => {
+            const group = new THREE.Group();
+            const cx = island.x + island.w / 2;
+            const cz = island.y + island.h / 2;
+            const kind = ({0:'chase', 1:'spar', 2:'fish', 3:'dance', 4:'hide', 5:'relay', 6:'summon'})[island.id] || 'chase';
+            if (kind === 'summon') {
+                const stone = new THREE.MeshLambertMaterial({ color:0x79538b, emissive:0x321044 });
+                const glow = new THREE.MeshBasicMaterial({ color:0xd56cff, transparent:true, opacity:0.84, depthWrite:false });
+                const spikes = [];
+                for (let i = 0; i < 9; i++) {
+                    const h = 135 + (i % 3) * 38;
+                    const spike = new THREE.Mesh(new THREE.ConeGeometry(23 + (i % 2) * 6, h, 5), stone.clone());
+                    const a = i / 9 * Math.PI * 2;
+                    const r = i === 0 ? 0 : 115 + (i % 3) * 28;
+                    spike.position.set(Math.cos(a) * r, -h * 0.5, Math.sin(a) * r);
+                    group.add(spike);
+                    spikes.push({ mesh:spike, height:h });
+                }
+                const ring = new THREE.Mesh(new THREE.TorusGeometry(205, 4.5, 10, 64), glow);
+                ring.rotation.x = -Math.PI / 2; ring.position.y = 3; group.add(ring);
+                const inner = new THREE.Mesh(new THREE.TorusGeometry(118, 2.6, 8, 48), glow.clone());
+                inner.rotation.x = -Math.PI / 2; inner.position.y = 4; group.add(inner);
+                group.userData.spikes = spikes;
+                group.userData.ring = ring;
+                group.userData.innerRing = inner;
+            } else if (kind === 'hide') {
+                const trunk = new THREE.Mesh(new THREE.CylinderGeometry(13, 19, 110, 8), new THREE.MeshLambertMaterial({ color:0x704625 }));
+                trunk.position.y = 55;
+                const crownA = new THREE.Mesh(new THREE.ConeGeometry(82, 150, 7), new THREE.MeshLambertMaterial({ color:0x245b42 }));
+                crownA.position.y = 150;
+                const crownB = new THREE.Mesh(new THREE.ConeGeometry(63, 118, 7), new THREE.MeshLambertMaterial({ color:0x31764c }));
+                crownB.position.y = 215;
+                group.add(trunk, crownA, crownB);
+                group.userData.hideTree = group;
+            } else if (kind === 'relay') {
+                const orb = new THREE.Mesh(new THREE.SphereGeometry(19, 14, 10), new THREE.MeshBasicMaterial({ color:0xffe17a, emissive:0xffa31a }));
+                orb.position.set(0, 88, 0);
+                const halo = new THREE.Mesh(new THREE.TorusGeometry(29, 3, 8, 36), new THREE.MeshBasicMaterial({ color:0x9beaff, transparent:true, opacity:0.9 }));
+                halo.rotation.x = Math.PI / 2;
+                orb.add(halo);
+                group.add(orb);
+                group.userData.relayOrb = orb;
+            } else {
+                const c1 = island.id === 1 ? 0xff8d39 : 0x8beaff;
+                const c2 = island.id === 1 ? 0xffd36a : 0xb88cff;
+                if (kind === 'spar') {
+                    const slashA = new THREE.Mesh(new THREE.TorusGeometry(118, 4, 9, 48, Math.PI * 1.15), new THREE.MeshBasicMaterial({ color:c1, transparent:true, opacity:0.9, depthWrite:false }));
+                    const slashB = new THREE.Mesh(new THREE.TorusGeometry(86, 3, 8, 48, Math.PI * 1.2), new THREE.MeshBasicMaterial({ color:c2, transparent:true, opacity:0.8, depthWrite:false }));
+                    slashA.position.set(-70, 95, 0); slashA.rotation.set(0.1, 0, 0.6);
+                    slashB.position.set(70, 75, 0); slashB.rotation.set(-0.2, 0.2, -0.6);
+                    group.add(slashA, slashB);
+                    group.userData.slashes = [slashA, slashB];
+                }
+            }
+            group.position.set(cx, 0, cz);
+            group.visible = false;
+            this.scene.add(group);
+            effects[island.id] = { group, kind, centerX:cx, centerZ:cz };
+        });
+        const caster = this.introNpcChoreo && this.introNpcChoreo.islandGroups[6] && this.introNpcChoreo.islandGroups[6].members[0];
+        if (caster) this.attachIntroSummonStaff(caster);
+        return effects;
+    }
+
+    createIntroFishingFish(x, z, tint) {
+        const fish = new THREE.Group();
+        const body = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), new THREE.MeshLambertMaterial({ color:tint, emissive:0x16313a, emissiveIntensity:0.18 }));
+        body.scale.set(22, 12, 38);
+        const tail = new THREE.Mesh(new THREE.ConeGeometry(15, 28, 4), new THREE.MeshLambertMaterial({ color:tint }));
+        tail.rotation.x = -Math.PI / 2; tail.position.z = -46;
+        const fin = new THREE.Mesh(new THREE.ConeGeometry(9, 24, 4), new THREE.MeshLambertMaterial({ color:0xeafaff }));
+        fin.position.y = 10; fin.rotation.z = Math.PI;
+        fish.add(body, tail, fin);
+        fish.position.set(x, -18, z);
+        this.scene.add(fish);
+        return fish;
+    }
+
+    createIntroFishingImpact(x, z, color, scale = 1) {
+        const group = new THREE.Group();
+        const matA = new THREE.MeshBasicMaterial({ color, transparent:true, opacity:0.92, depthWrite:false });
+        const matB = new THREE.MeshBasicMaterial({ color:0xffe7a1, transparent:true, opacity:0.78, depthWrite:false });
+        const a = new THREE.Mesh(new THREE.TorusGeometry(55 * scale, 4, 8, 64), matA);
+        const b = new THREE.Mesh(new THREE.TorusGeometry(92 * scale, 2.5, 8, 64), matB);
+        a.rotation.x = -Math.PI / 2; b.rotation.x = -Math.PI / 2;
+        group.add(a, b);
+        for (let i = 0; i < 8; i++) {
+            const spark = new THREE.Mesh(new THREE.ConeGeometry(4 * scale, 34 * scale, 5), i % 2 ? matA : matB);
+            const angle = i / 8 * Math.PI * 2;
+            spark.position.set(Math.cos(angle) * 64 * scale, 14, Math.sin(angle) * 64 * scale);
+            spark.rotation.z = -Math.cos(angle) * 0.6;
+            group.add(spark);
+        }
+        group.position.set(x, 4, z);
+        group.visible = false;
+        this.scene.add(group);
+        return group;
+    }
+
+    createIntroFishingDuo() {
+        const centerX = RAT_TERRITORY.x + RAT_TERRITORY.w / 2;
+        const shoreZ = RAT_TERRITORY.y + RAT_TERRITORY.h - 105;
+        const tin = this.createCharacterRig('#34495e', 'Tin12345khang', 'human', 'tin12345khang');
+        const chuot = this.createCharacterRig('#8e6b3f', 'Chuột Béo', 'human', 'chuot');
+        [tin, chuot].forEach((rig, index) => {
+            rig.root.visible = false;
+            if (rig.label) rig.label.visible = false;
+            rig.root.position.set(centerX + (index ? 245 : -245), 0, shoreZ);
+            rig.root.rotation.y = Math.PI;
+            rig.fishingRodGroup.visible = true;
+            if (rig.fishingLine) rig.fishingLine.visible = true;
+            this.scene.add(rig.root);
+        });
+        this.beginFishingRodTinCSpin(tin);
+        // Hàm tạo Bát Quái lưu đối tượng vào fishingRodTinCBaguaGroup (không return).
+        // Lấy đúng group vừa tạo rồi gắn sau lưng Tin để hiệu ứng đi theo rig trong cảnh phim.
+        this.createFishingRodTinCBagua();
+        const bagua = this.fishingRodTinCBaguaGroup;
+        if (bagua) {
+            if (bagua.parent) bagua.parent.remove(bagua);
+            tin.root.add(bagua);
+            bagua.visible = true;
+            bagua.position.set(0, 105, -78);
+            bagua.rotation.set(0, 0, 0);
+            bagua.scale.setScalar(1.08);
+        }
+        this.ensureFishingRodChuotCVisuals(chuot);
+        if (chuot.chuotFishingCAuraGroup) chuot.chuotFishingCAuraGroup.visible = false;
+        if (chuot.chuotFishingCSpinGroup) chuot.chuotFishingCSpinGroup.visible = false;
+
+        const tinFish = this.createIntroFishingFish(centerX - 245, shoreZ + 420, 0x49c9ed);
+        const chuotFish = this.createIntroFishingFish(centerX + 245, shoreZ + 420, 0xffbe45);
+        const tinImpact = this.createIntroFishingImpact(centerX - 245, shoreZ, 0x8beaff, 1.15);
+        const chuotImpact = this.createIntroFishingImpact(centerX + 245, shoreZ, 0xffbd34, 1.25);
+        const chuotPrepImpact = this.createIntroFishingImpact(centerX + 245, shoreZ, 0xffe06a, 0.82);
+        return {
+            tin, chuot, bagua, tinFish, chuotFish, tinImpact, chuotImpact, chuotPrepImpact,
+            centerX, centerZ:shoreZ, chuotBaseX:centerX + 245, startElapsed:6000,
+            chuotRodBasePosition:chuot.fishingRodGroup ? chuot.fishingRodGroup.position.clone() : null,
+            chuotRodBaseRotation:chuot.fishingRodGroup ? chuot.fishingRodGroup.rotation.clone() : null,
+            impactTinShown:false, impactChuotShown:false, impactChuotPrepShown:false
+        };
+    }
+
+    updateIntroFishingDuo(c, elapsed) {
+        const duo = c && c.fishingDuo;
+        if (!duo) return;
+        const t = Math.max(0, elapsed - duo.startElapsed);
+        const active = elapsed >= 7000 && elapsed < 13000;
+        [duo.tin.root, duo.chuot.root].forEach(root => { root.visible = active; });
+        [duo.tinFish, duo.chuotFish].forEach(fish => { fish.visible = active; });
+        const fishBob = Math.sin(t * 0.008) * 8;
+        duo.tinFish.position.y = -18 + fishBob;
+        duo.chuotFish.position.y = -18 - fishBob;
+
+        // C của Tin: cần câu xoay 5 giây, Bát Quái lơ lửng sau lưng rồi hạ xuống khi giáng chiêu.
+        const tin = duo.tin;
+        if (tin.tinFishingCSpinPivot && t < 5000) {
+            tin.tinFishingCSpinPivot.rotation.y = t * 0.026;
+            tin.tinFishingCSpinPivot.rotation.z = Math.sin(t * 0.012) * 0.28;
+            tin.armL.rotation.x = -0.78 + Math.sin(t * 0.018) * 0.13;
+            tin.armR.rotation.x = -0.72 - Math.sin(t * 0.018) * 0.13;
+            if (duo.bagua) {
+                duo.bagua.position.set(0, 105, -78);
+                duo.bagua.rotation.set(0, 0, t * 0.0019);
+                duo.bagua.scale.setScalar(1.08 + Math.sin(t * 0.012) * 0.05);
+            }
+        } else {
+            if (tin.tinFishingCSpinPivot && tin.tinFishingCSpinPivot.userData.tinFishingCActive) this.endFishingRodTinCSpin(tin);
+            tin.armL.rotation.x = -1.2;
+            tin.armR.rotation.x = -1.32;
+            if (duo.bagua) {
+                const q = Math.min(1, Math.max(0, (t - 5000) / 1000));
+                duo.bagua.position.set(0, 105 * (1 - q) + 2, -12);
+                duo.bagua.rotation.set(-Math.PI / 2, 0, t * 0.0025);
+                duo.bagua.scale.setScalar(1.1 + q * 1.35);
+            }
+        }
+        if (t >= 5900 && !duo.impactTinShown) {
+            duo.impactTinShown = true;
+            if (duo.tinImpact) duo.tinImpact.visible = true;
+        }
+        if (duo.tinImpact && duo.tinImpact.visible) {
+            const q = Math.min(1, Math.max(0, (t - 5900) / 850));
+            duo.tinImpact.scale.setScalar(0.65 + q * 1.1);
+            duo.tinImpact.children.forEach((child, i) => { if (child.material) child.material.opacity = Math.max(0, 0.92 * (1 - q)); });
+        }
+
+        // C của Chuột trong phim dùng chung các mốc và tư thế với chiêu C thật của người chơi.
+        // Chiêu bắt đầu ở mốc 6 giây; camera tới đảo ở giây thứ 7 nên đã thấy NPC thi triển được 1 giây.
+        const rat = duo.chuot;
+        const ratVisual = this.getFishingRodChuotCVisualState(duo.startElapsed, elapsed, Math.PI, Math.PI);
+        const ratT = ratVisual.elapsed;
+        if (ratVisual.active) {
+            // Đặt lại gốc trước mỗi frame, sau đó bù pivot để tâm lộn mèo nằm giữa thân như bản chơi thật.
+            rat.root.position.set(duo.chuotBaseX, ratVisual.height, duo.centerZ);
+            rat.root.rotation.order = 'YXZ';
+            rat.root.rotation.y = Number.isFinite(ratVisual.facing) ? ratVisual.facing : Math.PI;
+            rat.root.rotation.x = ratVisual.roll;
+            rat.root.rotation.z = 0;
+            this.applyFishingRodChuotCPivot(rat, true);
+
+            // Tư thế tay và vị trí cần câu khớp với updateCharacterRig() của người chơi.
+            if (ratT < 1100) {
+                const liftT = Math.max(0, Math.min(1, ratT / 720));
+                const easeLift = liftT * liftT * (3 - 2 * liftT);
+                rat.armR.rotation.x = -0.35 - easeLift * 2.35;
+                rat.armR.rotation.z = -0.34;
+                rat.armL.rotation.x = 0.12;
+                if (rat.fishingRodGroup) {
+                    rat.fishingRodGroup.position.set(-2, 20, 7);
+                    rat.fishingRodGroup.rotation.set(-1.35 * easeLift, 0, -0.18 - easeLift * 0.12);
+                }
+            } else if (ratT < 1510) {
+                const strikeT = Math.max(0, Math.min(1, (ratT - 1100) / 410));
+                const easeStrike = strikeT * strikeT * (3 - 2 * strikeT);
+                rat.armR.rotation.x = -2.7 + easeStrike * 3.05;
+                rat.armR.rotation.z = -0.34 * (1 - easeStrike);
+                rat.armL.rotation.x = -0.1;
+                if (rat.fishingRodGroup) {
+                    rat.fishingRodGroup.position.set(-2, 20, 7);
+                    rat.fishingRodGroup.rotation.set(-1.35 + easeStrike * 1.55, 0, -0.3 + easeStrike * 0.12);
+                }
+            } else if (ratT < 5550) {
+                const wobble = Math.sin(ratT * 0.018) * 0.07;
+                rat.armR.rotation.x = -1.4 + wobble;
+                rat.armL.rotation.x = -1.22 - wobble;
+                rat.armR.rotation.z = -0.2;
+                rat.armL.rotation.z = 0.2;
+                if (rat.fishingRodGroup) {
+                    rat.fishingRodGroup.position.set(0, 18, 7);
+                    rat.fishingRodGroup.rotation.set(Math.PI / 2, 0, -0.18);
+                }
+            } else {
+                const recoverT = Math.max(0, Math.min(1, (ratT - 5550) / 300));
+                rat.armR.rotation.x = -1.4 + recoverT * 2.45;
+                rat.armL.rotation.x = -1.22 + recoverT * 1.9;
+                if (rat.fishingRodGroup) {
+                    rat.fishingRodGroup.position.set(0, 18, 7);
+                    rat.fishingRodGroup.rotation.set(1.2 - recoverT * 1.35, 0, -0.18);
+                }
+            }
+
+            if (rat.chuotFishingCAuraGroup) {
+                const auraActive = ratT < 2050;
+                rat.chuotFishingCAuraGroup.visible = active && auraActive;
+                if (auraActive) {
+                    rat.chuotFishingCAuraGroup.rotation.y = ratT * 0.0045;
+                    rat.chuotFishingCAuraGroup.rotation.z = Math.sin(ratT * 0.009) * 0.14;
+                    rat.chuotFishingCAuraGroup.scale.setScalar(0.92 + Math.sin(ratT * 0.018) * 0.12);
+                }
+            }
+            if (rat.chuotFishingCSpinGroup) {
+                const ringActive = ratT >= 1950 && ratT < 6100;
+                rat.chuotFishingCSpinGroup.visible = active && ringActive;
+                if (ringActive) {
+                    rat.chuotFishingCSpinGroup.position.copy(rat.root.position);
+                    rat.chuotFishingCSpinGroup.position.y += 30;
+                    // Vành đứng thẳng, bám theo yaw; nhân vật tự lộn mèo bên trong đúng như chiêu thật.
+                    rat.chuotFishingCSpinGroup.rotation.set(0, rat.root.rotation.y, 0);
+                    rat.chuotFishingCSpinGroup.scale.setScalar(1 + Math.sin(ratT * 0.025) * 0.1);
+                }
+            }
+        } else {
+            // Trả NPC về tư thế câu cá bình thường sau khi hoạt ảnh chiêu C kết thúc.
+            rat.root.position.set(duo.chuotBaseX, 0, duo.centerZ);
+            rat.root.rotation.order = 'YXZ';
+            rat.root.rotation.set(0, Math.PI, 0);
+            rat.armL.rotation.set(-0.82, 0, 0);
+            rat.armR.rotation.set(-0.9, 0, 0);
+            if (rat.fishingRodGroup && duo.chuotRodBasePosition && duo.chuotRodBaseRotation) {
+                rat.fishingRodGroup.position.copy(duo.chuotRodBasePosition);
+                rat.fishingRodGroup.rotation.copy(duo.chuotRodBaseRotation);
+            }
+            if (rat.chuotFishingCAuraGroup) rat.chuotFishingCAuraGroup.visible = false;
+            if (rat.chuotFishingCSpinGroup) rat.chuotFishingCSpinGroup.visible = false;
+        }
+        // Cú chạm đất mở đầu ở mốc 1.25 giây giống chiêu C thật của Chuột Béo.
+        if (t >= 1250 && !duo.impactChuotPrepShown) {
+            duo.impactChuotPrepShown = true;
+            if (duo.chuotPrepImpact) duo.chuotPrepImpact.visible = true;
+        }
+        if (duo.chuotPrepImpact && duo.chuotPrepImpact.visible) {
+            const prepQ = Math.min(1, Math.max(0, (t - 1250) / 850));
+            duo.chuotPrepImpact.scale.setScalar(0.65 + prepQ * 0.95);
+            duo.chuotPrepImpact.children.forEach(child => {
+                if (child.material) child.material.opacity = Math.max(0, 0.92 * (1 - prepQ));
+            });
+        }
+
+        if (t >= 5850 && !duo.impactChuotShown) {
+            duo.impactChuotShown = true;
+            if (duo.chuotImpact) duo.chuotImpact.visible = true;
+        }
+        if (duo.chuotImpact && duo.chuotImpact.visible) {
+            const q = Math.min(1, Math.max(0, (t - 5850) / 900));
+            duo.chuotImpact.scale.setScalar(0.6 + q * 1.3);
+            duo.chuotImpact.children.forEach(child => { if (child.material) child.material.opacity = Math.max(0, 0.92 * (1 - q)); });
+        }
+
+        // Dây câu được nối từ đầu cần tới cá đang nổi ngoài mép đảo.
+        const updateLine = (rig, fish) => {
+            if (!rig.fishingLine || !rig.fishingRodGroup || !active) return;
+            rig.root.updateMatrixWorld(true);
+            rig.fishingRodGroup.updateMatrixWorld(true);
+            const fishWorld = fish.position.clone();
+            const end = rig.fishingRodGroup.worldToLocal(fishWorld);
+            const begin = rig.fishingRodTip ? rig.fishingRodTip.position.clone() : new THREE.Vector3(-3.6,66.8,0);
+            const mid = begin.clone().lerp(end, 0.5);
+            mid.y -= 18;
+            const attr = rig.fishingLine.geometry.attributes.position;
+            if (attr && attr.count >= 3) {
+                attr.setXYZ(0, begin.x, begin.y, begin.z);
+                attr.setXYZ(1, mid.x, mid.y, mid.z);
+                attr.setXYZ(2, end.x, end.y, end.z);
+                attr.needsUpdate = true;
+                rig.fishingLine.geometry.computeBoundingSphere();
+            }
+        };
+        updateLine(tin, duo.tinFish);
+        updateLine(rat, duo.chuotFish);
+    }
+
+    animateIntroNpcGroup(group, elapsed, radiusX, radiusZ, stopped = false, lookUp = false, activity = 'chase') {
+        if (!group || !group.members || !group.members.length) return;
+        const count = group.members.length;
+        group.members.forEach((state, index) => {
+            state.root.visible = true;
+            const phase = elapsed * 0.004 + index * Math.PI * 2 / count;
+            let x = group.centerX + Math.cos(phase) * radiusX;
+            let z = group.centerZ + Math.sin(phase) * radiusZ;
+            let run = stopped ? 0 : Math.sin(elapsed * 0.018 + index * 1.4);
+            if (activity === 'spar' && !stopped) {
+                const side = index % 2 ? 1 : -1;
+                const lunge = Math.max(0, Math.sin(elapsed * 0.007 + index * Math.PI) ) * 65;
+                x = group.centerX + side * (radiusX * 0.72 - lunge);
+                z = group.centerZ + Math.sin(elapsed * 0.006 + index) * 34;
+                const opponentX = group.centerX - side * radiusX * 0.72;
+                state.root.rotation.y = Math.atan2(opponentX - x, group.centerZ - z);
+                run = Math.sin(elapsed * 0.025 + index * 2.4);
+            } else if (activity === 'dance' && !stopped) {
+                x = group.centerX + Math.cos(phase) * radiusX * 0.74;
+                z = group.centerZ + Math.sin(phase) * radiusZ * 0.74;
+                state.root.rotation.y = -phase + Math.PI * 0.5;
+                run = Math.sin(elapsed * 0.022 + index * 1.8);
+            } else if (activity === 'fish' && !stopped) {
+                x = group.centerX + (index - (count - 1) / 2) * 88;
+                z = group.centerZ + 55 + Math.sin(index + elapsed * 0.0012) * 10;
+                state.root.rotation.y = Math.PI * 0.9;
+                run = Math.sin(elapsed * 0.006 + index);
+                if (state.rod) {
+                    state.rod.visible = true;
+                    state.rod.rotation.z = -0.18 + Math.sin(elapsed * 0.004 + index) * 0.07;
+                }
+                if (state.line) state.line.visible = true;
+            } else if (activity === 'hide' && !stopped) {
+                if (index === 0) {
+                    // Người trốn núp phía sau cây, ngồi thấp xuống và che mặt.
+                    x = group.centerX + 12;
+                    z = group.centerZ - 72;
+                    state.root.rotation.y = Math.PI;
+                    state.root.rotation.x = 0.28;
+                    if (state.armL) state.armL.rotation.x = -1.28;
+                    if (state.armR) state.armR.rotation.x = -1.28;
+                    run = Math.sin(elapsed * 0.006) * 0.1;
+                } else {
+                    // Người tìm kiếm đi vòng quanh gốc cây và quay đầu quan sát.
+                    const search = elapsed * 0.004 + index * 2.2;
+                    x = group.centerX + Math.cos(search) * 190;
+                    z = group.centerZ + Math.sin(search) * 145;
+                    state.root.rotation.y = Math.atan2(group.centerX - x, group.centerZ - z);
+                    run = Math.sin(elapsed * 0.02 + index);
+                }
+            } else if (activity === 'relay' && !stopped) {
+                const relayPhase = elapsed * 0.005 + index * Math.PI * 0.88;
+                x = group.centerX + Math.sin(relayPhase) * 230;
+                z = group.centerZ + (index % 2 ? 65 : -65);
+                state.root.rotation.y = Math.atan2(Math.cos(relayPhase) * 230, (index % 2 ? -1 : 1) * 130);
+                run = Math.sin(elapsed * 0.025 + index * 1.7);
+                if (state.armR) state.armR.rotation.x = -0.95 + run * 0.24;
+            } else if (activity === 'summon' && !stopped) {
+                if (index === 0) {
+                    x = group.centerX - 70;
+                    z = group.centerZ;
+                    state.root.rotation.y = Math.PI * 0.5;
+                    if (state.armR) state.armR.rotation.x = -1.55 + Math.sin(elapsed * 0.012) * 0.08;
+                    if (state.armL) state.armL.rotation.x = -0.25;
+                    run = Math.sin(elapsed * 0.01) * 0.15;
+                } else {
+                    const otherPhase = elapsed * 0.004 + index * 2.1;
+                    x = group.centerX + Math.cos(otherPhase) * radiusX;
+                    z = group.centerZ + Math.sin(otherPhase) * radiusZ;
+                    state.root.rotation.y = Math.atan2(group.centerX - x, group.centerZ - z);
+                    run = Math.sin(elapsed * 0.02 + index);
+                }
+            }
+            state.root.position.set(x, stopped ? 0 : Math.abs(run) * 3.5, z);
+            if (!(activity === 'spar' || activity === 'dance' || activity === 'fish' || activity === 'summon' || activity === 'hide' || activity === 'relay')) {
+                state.root.rotation.y = -phase + Math.PI * 0.5;
+            }
+            if (state.head) state.head.rotation.x = lookUp ? -0.62 : 0;
+            if (state.armL && !(activity === 'summon' && index === 0 && !stopped)) state.armL.rotation.x = stopped ? 0 : (activity === 'dance' ? -1.35 + run * 0.18 : -0.48 + run * 0.34);
+            if (state.armR && !(activity === 'summon' && index === 0 && !stopped)) state.armR.rotation.x = stopped ? 0 : (activity === 'dance' ? -1.35 - run * 0.18 : -0.48 - run * 0.34);
+            if (state.legMeshes && state.legMeshes.length >= 2) {
+                state.legMeshes[0].rotation.x = stopped ? 0 : run * 0.48;
+                state.legMeshes[1].rotation.x = stopped ? 0 : -run * 0.48;
+            }
+            state.root.rotation.x = lookUp ? -0.035 : 0;
+        });
+    }
+
+    updateIntroIslandEffect(effect, localT) {
+        if (!effect || !effect.group) return;
+        const group = effect.group;
+        group.visible = true;
+        if (effect.kind === 'hide') {
+            if (group.userData.hideTree) group.userData.hideTree.rotation.y = Math.sin(localT * 0.002) * 0.035;
+        } else if (effect.kind === 'relay') {
+            const orb = group.userData.relayOrb;
+            if (orb) {
+                orb.position.set(Math.sin(localT * 0.006) * 165, 85 + Math.sin(localT * 0.012) * 18, Math.cos(localT * 0.006) * 55);
+                orb.rotation.y = localT * 0.006;
+            }
+        } else if (effect.kind === 'summon') {
+            const rise = Math.max(0, Math.min(1, localT / 620));
+            (group.userData.spikes || []).forEach(({ mesh, height }) => { mesh.position.y = -height * 0.5 + height * rise; });
+            if (group.userData.ring) {
+                group.userData.ring.rotation.z = localT * 0.0012;
+                group.userData.ring.scale.setScalar(0.72 + rise * 0.35);
+            }
+            if (group.userData.innerRing) group.userData.innerRing.rotation.z = -localT * 0.0018;
+        } else {
+            (group.userData.slashes || []).forEach((slash, index) => {
+                slash.rotation.y = localT * (index ? -0.003 : 0.0035);
+                slash.rotation.z += Math.sin(localT * 0.008 + index) * 0.002;
+                slash.scale.setScalar(0.92 + Math.sin(localT * 0.012 + index) * 0.12);
+            });
+        }
+    }
+
+    createIntroDiveWind() {
+        const group = new THREE.Group();
+        group.name = 'intro-first-person-dive-wind';
+        const materials = [
+            new THREE.LineBasicMaterial({ color:0xe8fbff, transparent:true, opacity:0.58, depthWrite:false, blending:THREE.AdditiveBlending }),
+            new THREE.LineBasicMaterial({ color:0x8edfff, transparent:true, opacity:0.42, depthWrite:false, blending:THREE.AdditiveBlending })
+        ];
+        // Nhiều vệt gió dài, phân bố rộng quanh camera để tạo cảm giác lao rất nhanh.
+        for (let i = 0; i < 46; i++) {
+            const length = 42 + (i % 7) * 13;
+            const geometry = new THREE.BufferGeometry().setFromPoints([
+                new THREE.Vector3(0, -length * 0.5, 0),
+                new THREE.Vector3((i % 2 ? 1 : -1) * (5 + i % 6), length * 0.5, 0)
+            ]);
+            const streak = new THREE.Line(geometry, materials[i % 2]);
+            streak.position.set(((i * 97) % 720) - 360, ((i * 67) % 580) - 290, -850 + (i * 83) % 720);
+            streak.rotation.z = ((i % 7) - 3) * 0.035;
+            streak.userData.baseX = streak.position.x;
+            streak.userData.baseY = streak.position.y;
+            streak.userData.phase = i * 67;
+            streak.frustumCulled = false;
+            group.add(streak);
+        }
+        group.userData.materials = materials;
+        group.visible = false;
+        if (this.camera) this.camera.add(group);
+        return group;
+    }
+
+    startIntroCinematic() {
+        if (!this.pRig || !this.pRig.root) return;
+        // Dùng đúng điểm hồi sinh đã lưu, không thay đổi tọa độ checkpoint trong quá trình dựng phim.
+        const checkpointX = Number.isFinite(Number(this.p.spawnX)) ? Number(this.p.spawnX) : Number(this.p.x) || 0;
+        const checkpointZ = Number.isFinite(Number(this.p.spawnY)) ? Number(this.p.spawnY) : Number(this.p.y) || 0;
+        this.p.x = checkpointX;
+        this.p.y = checkpointZ;
+        this.p.inFishmanShip = false;
+        this.p.isAtSea = false;
+        this.p.seaUnderIsland = false;
+        this.p.seaDepth = 0;
+        this.p.isDiving = false;
+        this.p.seaEntryStartedAt = 0;
+        this.p.buildingHeight = 0;
+        this.p.isMoving = false;
+        this.p.isAtk = false;
+
+        const floorY = 0;
+        const wings = this.createIntroGoldenWings();
+        const clouds = this.createIntroClouds(checkpointX, checkpointZ, floorY);
+        const birds = this.createIntroBirds(CITY_ISLAND.spawnX, CITY_ISLAND.spawnY);
+        const npcChoreo = this.prepareIntroNpcChoreography();
+        this.introNpcChoreo = npcChoreo;
+        const islandEffects = this.createIntroIslandEffects();
+        const fishingDuo = this.createIntroFishingDuo();
+        const diveWindGroup = this.createIntroDiveWind();
+        const language = (this.getLanguage && this.getLanguage() === 'en') ? 'en' : 'vi';
+        const initialFacing = Number(this.p.facing) || 0;
+        const now = performance.now();
+
+        this.introCinematic = {
+            startedAt: now, duration: 28600, x: checkpointX, z: checkpointZ, floorY,
+            currentY: floorY + 4200, cloudY: floorY + 2850, wings, clouds, birds,
+            npcChoreo, islandEffects, fishingDuo, diveWindGroup, initialFacing,
+            bodyPitch: 1.18, bodyRoll: 0, playerVisible: false,
+            playerLabelVisible: this.pRig.label ? this.pRig.label.visible : true,
+            phase: 'island-tour', elapsed: 0, language,
+            cameraPosition: new THREE.Vector3(checkpointX + 700, 1700, checkpointZ + 800),
+            cameraLookAt: new THREE.Vector3(checkpointX, 0, checkpointZ),
+            cloudCrossed: false, cloudFade: 1,
+            islandName: ''
+        };
+        this.pRig.root.position.set(checkpointX, floorY + 4200, checkpointZ);
+        this.pRig.root.visible = false;
+        if (this.pRig.label) this.pRig.label.visible = false;
+        this.pRig.root.rotation.order = 'YXZ';
+        this.pRig.root.rotation.set(1.18, initialFacing, 0);
+        this.camFirstPersonZoom = false;
+        if (this.camera && this.camera.up) this.camera.up.set(0, 1, 0);
+
+        const stage = document.getElementById('stage');
+        const overlay = document.getElementById('intro-cinematic-overlay');
+        if (stage) stage.classList.add('go-cinematic-active');
+        if (overlay) overlay.classList.add('active');
+        const skip = document.getElementById('intro-cinematic-skip');
+        if (skip) { skip.style.display = 'block'; skip.textContent = language === 'en' ? 'SKIP ▸' : 'BỎ QUA ▸'; }
+        const title = document.getElementById('intro-cinematic-title');
+        if (title) title.textContent = 'GRAND OCEAN';
+        const subtitle = document.getElementById('intro-cinematic-subtitle');
+        if (subtitle) subtitle.textContent = '';
+        const islandName = document.getElementById('intro-cinematic-island-name');
+        if (islandName) islandName.textContent = '';
+    }
+
+    updateIntroCinematic() {
+        const c = this.introCinematic;
+        if (!c) return;
+        const elapsed = Math.max(0, performance.now() - c.startedAt);
+        c.elapsed = elapsed;
+        const ease = value => {
+            const v = Math.max(0, Math.min(1, value));
+            return v * v * (3 - 2 * v);
+        };
+        const clamp01 = value => Math.max(0, Math.min(1, value));
+        const camera = (px, py, pz, tx, ty, tz) => {
+            c.cameraPosition.set(px, py, pz);
+            c.cameraLookAt.set(tx, ty, tz);
+        };
+        const setIslandName = name => {
+            c.islandName = name || '';
+            const el = document.getElementById('intro-cinematic-island-name');
+            if (el) el.textContent = name || '';
+        };
+        const translateIslandName = name => {
+            if (c.language !== 'en') return name;
+            const names = {
+                'Đảo Khởi Nguyên':'Origin Island', 'Đảo Núi Lửa':'Volcano Island',
+                'Đảo Sa Mạc':'Desert Island', 'Đảo Băng':'Ice Island',
+                'Đảo U Minh':'Shadow Island', 'Đảo Thiên Đường':'Paradise Island',
+                'Đảo Thần Thoại':'Mythic Island', 'Lãnh Thổ Chuột':'Rat Territory',
+                'Đảo Trung Tâm':'Central Island'
+            };
+            return names[name] || name;
+        };
+        const face = c.initialFacing;
+        const dirX = Math.sin(face), dirZ = Math.cos(face);
+        const cityX = CITY_ISLAND.spawnX, cityZ = CITY_ISLAND.spawnY;
+        const ratX = RAT_TERRITORY.x + RAT_TERRITORY.w / 2;
+        const ratZ = RAT_TERRITORY.y + RAT_TERRITORY.h / 2;
+        c.playerVisible = false;
+        c.bodyPitch = 1.18;
+        c.bodyRoll = 0;
+        if (c.clouds) c.clouds.visible = false;
+        if (c.birds) c.birds.visible = false;
+        if (c.diveWindGroup) c.diveWindGroup.visible = false;
+        if (this.camera && this.camera.up) this.camera.up.set(0, 1, 0);
+        Object.values(c.islandEffects || {}).forEach(effect => { if (effect.group) effect.group.visible = false; });
+        // C của Tin và Chuột đã được khởi động ở mốc 6 giây; cập nhật cả khi camera chưa tới đảo.
+        this.updateIntroFishingDuo(c, elapsed);
+
+        if (elapsed < 7000) {
+            // Bảy đảo chính: mỗi đảo có trò chơi/hoạt động riêng của NPC.
+            c.phase = 'island-tour';
+            const perIsland = 1000;
+            const islandIndex = Math.min(DB.ISLANDS.length - 1, Math.floor(elapsed / perIsland));
+            const island = DB.ISLANDS[islandIndex];
+            const localT = elapsed - islandIndex * perIsland;
+            const cx = island.x + island.w / 2;
+            const cz = island.y + island.h / 2;
+            const span = Math.max(island.w, island.h);
+            const radius = span * 0.50;
+            const angle = -0.82 + (localT / perIsland) * 1.64 + islandIndex * 0.22;
+            const height = Math.max(560, span * 0.44);
+            const orbit = angle + Math.sin(localT / perIsland * Math.PI) * 0.10;
+            camera(cx + Math.cos(orbit) * radius, height, cz + Math.sin(orbit) * radius, cx, 30, cz);
+            setIslandName(translateIslandName(island.n));
+            const group = c.npcChoreo && c.npcChoreo.islandGroups[islandIndex];
+            const activities = ['chase', 'spar', 'fish', 'dance', 'hide', 'relay', 'summon'];
+            const activity = activities[islandIndex] || 'chase';
+            this.animateIntroNpcGroup(group, elapsed + islandIndex * 330, 175, 138, false, false, activity);
+            const effect = c.islandEffects && c.islandEffects[island.id];
+            if (effect && ['spar', 'hide', 'relay', 'summon'].includes(activity)) this.updateIntroIslandEffect(effect, localT);
+        } else if (elapsed < 13000) {
+            // Lãnh Thổ Chuột: camera tới sau khi Tin và Chuột đã bắt đầu chiêu C được đúng 1 giây.
+            c.phase = 'rat-fishing-duel';
+            const t = elapsed - 7000;
+            const q = t / 6000;
+            setIslandName(translateIslandName(RAT_TERRITORY.n));
+            this.animateIntroNpcGroup(c.npcChoreo && c.npcChoreo.ratGroup, t, 130, 100, false, false, 'chase');
+            const duo = c.fishingDuo;
+            const focusX = duo ? duo.centerX : ratX;
+            const focusZ = duo ? duo.centerZ : ratZ;
+            const orbit = -0.35 + q * Math.PI * 1.35;
+            // Quay vòng quanh đúng vị trí Tin và Chuột đang thi triển C để cả hai chiêu nằm trong khung hình.
+            camera(focusX + Math.cos(orbit) * 850, 430 + Math.sin(q * Math.PI) * 55, focusZ + Math.sin(orbit) * 690,
+                focusX, 72, focusZ + 35);
+        } else if (elapsed < 16000) {
+            // Kiệt Lặc, Chuột Béo, Long Bá Khí và người vận chuyển chơi đuổi bắt trên đảo trung tâm.
+            c.phase = 'city-chase';
+            const chaseElapsed = elapsed - 13000;
+            setIslandName(translateIslandName(CITY_ISLAND.n));
+            this.animateIntroNpcGroup(c.npcChoreo && c.npcChoreo.cityGroup, chaseElapsed, 205, 128, false, false, 'chase');
+            const orbit = chaseElapsed * 0.00042;
+            camera(cityX + Math.sin(orbit) * 485, 345, cityZ + Math.cos(orbit) * 610, cityX, 42, cityZ);
+        } else if (elapsed < 17200) {
+            // Cả nhóm dừng lại và cùng ngẩng đầu nhìn chim trên trời.
+            c.phase = 'city-look-up';
+            setIslandName(translateIslandName(CITY_ISLAND.n));
+            this.animateIntroNpcGroup(c.npcChoreo && c.npcChoreo.cityGroup, 2500, 205, 128, true, true, 'chase');
+            const q = ease((elapsed - 16000) / 1200);
+            camera(cityX + 90, 275, cityZ + 430, cityX + 40, 80 + q * 1150, cityZ - 230);
+        } else if (elapsed < 18800) {
+            c.phase = 'birds';
+            setIslandName(translateIslandName(CITY_ISLAND.n));
+            if (c.birds) {
+                c.birds.visible = true;
+                const q = clamp01((elapsed - 17200) / 1600);
+                c.birds.position.set(c.birds.userData.baseX + q * 1060,
+                    c.birds.userData.baseY + Math.sin(q * Math.PI) * 48,
+                    c.birds.userData.baseZ + Math.sin(q * Math.PI * 1.2) * 75);
+                (c.birds.userData.birds || []).forEach(item => {
+                    const flap = Math.sin(elapsed * 0.018 + item.phase) * 0.62;
+                    item.left.rotation.z = flap;
+                    item.right.rotation.z = -flap;
+                    item.bird.rotation.y = 0.12 + Math.sin(elapsed * 0.0012 + item.phase) * 0.08;
+                });
+                camera(cityX + 70, 1250, cityZ + 850, c.birds.position.x, c.birds.position.y, c.birds.position.z);
+            }
+        } else if (elapsed < 19600) {
+            // Nhân vật xuất hiện cao hơn đàn chim; mây nằm phía trên chim.
+            c.phase = 'sky-entry';
+            setIslandName('');
+            c.playerVisible = true;
+            const q = ease((elapsed - 18800) / 800);
+            c.currentY = c.cloudY + 600 - q * 600;
+            c.bodyPitch = 1.18;
+            if (c.clouds) c.clouds.visible = true;
+            camera(c.x + 360, c.currentY + 300, c.z + 390, c.x, c.currentY + 28, c.z);
+        } else if (elapsed < 24600) {
+            // Ngay khi chạm tầng mây chuyển sang POV, nhìn thẳng đứng xuống và rơi đều trong 5 giây.
+            c.phase = 'first-person-cloud-dive';
+            setIslandName('');
+            c.playerVisible = false;
+            const q = clamp01((elapsed - 19600) / 5000);
+            c.currentY = c.cloudY - 2000 * q; // Rơi liên tục 5 giây với tốc độ đều 400 đơn vị/giây.
+            c.bodyPitch = 1.18;
+            if (this.camera && this.camera.up) this.camera.up.set(0, 0, -1);
+            if (c.clouds) {
+                c.clouds.visible = q < 0.26;
+                const fade = 1 - clamp01(q / 0.26);
+                if (c.clouds.userData.material) c.clouds.userData.material.opacity = 0.9 * fade;
+            }
+            camera(c.x, c.currentY + 48, c.z, c.x, c.currentY - 1900, c.z);
+            // Gió lướt sát góc nhìn POV, các vệt khí lao ngược về camera trong suốt 5 giây rơi.
+            if (c.diveWindGroup) {
+                const wind = c.diveWindGroup;
+                wind.visible = true;
+                wind.rotation.z = Math.sin(elapsed * 0.006) * 0.075;
+                wind.children.forEach((streak, index) => {
+                    const travel = ((elapsed - 19600) * (0.82 + (index % 6) * 0.16) + streak.userData.phase) % 720;
+                    streak.position.z = -850 + travel;
+                    streak.position.x = streak.userData.baseX + Math.sin(elapsed * 0.006 + index) * 18;
+                    streak.position.y = streak.userData.baseY + Math.cos(elapsed * 0.0045 + index * 0.7) * 14;
+                });
+                const pulse = 0.84 + Math.sin(elapsed * 0.032) * 0.14;
+                (wind.userData.materials || []).forEach((material, index) => {
+                    material.opacity = (index ? 0.54 : 0.76) * pulse;
+                });
+            }
+        } else {
+            // Camera quay ra ngoài; nhân vật ngẩng thẳng người, vỗ cánh giảm tốc và đáp xuống.
+            c.phase = 'landing';
+            setIslandName('');
+            c.playerVisible = true;
+            const q = ease((elapsed - 24600) / 4000);
+            c.currentY = 1650 * (1 - q);
+            c.bodyPitch = 1.18 * (1 - q);
+            c.bodyRoll = Math.sin(elapsed * 0.003) * (1 - q) * 0.035;
+            const orbit = face + 0.95 + q * 0.82;
+            const camRadius = 330 - q * 70;
+            camera(c.x + Math.sin(orbit) * camRadius, c.currentY + 165,
+                c.z + Math.cos(orbit) * camRadius, c.x, c.currentY + 42, c.z);
+            if (c.clouds) c.clouds.visible = false;
+        }
+
+        // Vỗ cánh theo tốc độ rơi; khi gần đất mới giảm biên độ và khép cánh.
+        if (c.wings && c.wings.userData.hinges) {
+            let flap = 0, fold = 0;
+            if (c.phase === 'sky-entry' || c.phase === 'first-person-cloud-dive') {
+                flap = Math.sin(elapsed * 0.015) * 0.24;
+            } else if (c.phase === 'landing') {
+                const q = clamp01((elapsed - 24600) / 4000);
+                flap = Math.sin(elapsed * 0.018) * (0.58 * (1 - q * 0.48));
+                fold = ease((q - 0.72) / 0.28);
+            }
+            c.wings.userData.hinges.forEach(({ group, side }) => {
+                group.rotation.z = side * (0.15 + flap + fold * 1.05);
+                group.rotation.x = fold * 0.24;
+            });
+        }
+
+        if (c.playerVisible && this.pRig) {
+            const landingFlap = c.phase === 'landing' ? Math.sin(elapsed * 0.018) * 0.22 : 0;
+            if (this.pRig.armL) {
+                this.pRig.armL.rotation.x = -0.62 + landingFlap;
+                this.pRig.armL.rotation.z = 0.32;
+            }
+            if (this.pRig.armR) {
+                this.pRig.armR.rotation.x = -0.62 - landingFlap;
+                this.pRig.armR.rotation.z = -0.32;
+            }
+        }
+        if (elapsed >= c.duration) this.finishIntroCinematic();
+    }
+
+    finishIntroCinematic() {
+        const c = this.introCinematic;
+        if (!c) return;
+        if (this.pRig && this.pRig.root) {
+            this.pRig.root.position.set(c.x, c.floorY, c.z);
+            this.pRig.root.rotation.set(0, c.initialFacing, 0);
+            this.pRig.root.visible = !this.p.isDead && !this.hidePlayerDuringDialogue && !this.cityMysteryFirstPerson && !this.camFirstPersonZoom;
+            if (this.pRig.label) this.pRig.label.visible = c.playerLabelVisible !== false;
+            if (c.wings && c.wings.parent) c.wings.parent.remove(c.wings);
+        }
+        // Khôi phục nguyên trạng NPC, tên NPC và các mái/tường đã tạm ẩn trong cảnh quay.
+        if (c.npcChoreo) {
+            (c.npcChoreo.states || []).forEach(state => {
+                if (!state.root) return;
+                state.root.position.copy(state.position);
+                state.root.rotation.copy(state.rotation);
+                state.root.scale.copy(state.scale);
+                state.root.visible = state.visible;
+                if (state.label) state.label.visible = state.labelVisible;
+                if (state.head && state.headRotation) state.head.rotation.copy(state.headRotation);
+                if (state.armL && state.armLRotation) state.armL.rotation.copy(state.armLRotation);
+                if (state.armR && state.armRRotation) state.armR.rotation.copy(state.armRRotation);
+                (state.legMeshes || []).forEach((leg, index) => {
+                    if (state.legRotations[index]) leg.rotation.copy(state.legRotations[index]);
+                });
+            });
+            (c.npcChoreo.savedOtherLabels || []).forEach(item => {
+                if (item.label) item.label.visible = item.visible;
+            });
+            (c.npcChoreo.savedCityMeshes || []).forEach(item => {
+                if (item.mesh) item.mesh.visible = item.visible;
+            });
+            (c.npcChoreo.states || []).forEach(state => {
+                if (state.rod) {
+                    state.rod.visible = state.rodVisible;
+                    if (state.rodRotation) state.rod.rotation.copy(state.rodRotation);
+                }
+                if (state.line) state.line.visible = state.lineVisible;
+                if (state.introStaff) {
+                    if (state.introStaff.parent) state.introStaff.parent.remove(state.introStaff);
+                    state.introStaff.traverse(node => {
+                        if (node.geometry) node.geometry.dispose();
+                        if (node.material) { if (Array.isArray(node.material)) node.material.forEach(m => m.dispose()); else node.material.dispose(); }
+                    });
+                }
+            });
+        }
+        Object.values(c.islandEffects || {}).forEach(effect => {
+            if (!effect || !effect.group) return;
+            this.scene.remove(effect.group);
+            effect.group.traverse(node => {
+                if (node.geometry) node.geometry.dispose();
+                if (node.material) { if (Array.isArray(node.material)) node.material.forEach(m => m.dispose()); else node.material.dispose(); }
+            });
+        });
+        if (c.fishingDuo) {
+            const duo = c.fishingDuo;
+            if (duo.tin && duo.tin.tinFishingCSpinPivot && duo.tin.tinFishingCSpinPivot.userData.tinFishingCActive) this.endFishingRodTinCSpin(duo.tin);
+            if (duo.chuot && duo.chuot.chuotFishingCSpinGroup) {
+                const spin = duo.chuot.chuotFishingCSpinGroup;
+                if (spin.parent) spin.parent.remove(spin);
+                spin.traverse(node => {
+                    if (node.geometry) node.geometry.dispose();
+                    if (node.material) { if (Array.isArray(node.material)) node.material.forEach(m => m.dispose()); else node.material.dispose(); }
+                });
+            }
+            if (duo.bagua && this.fishingRodTinCBaguaGroup === duo.bagua) this.disposeFishingRodTinCBagua();
+            [duo.tin, duo.chuot].forEach(rig => {
+                if (!rig || !rig.root) return;
+                if (rig.root.parent) rig.root.parent.remove(rig.root);
+                rig.root.traverse(node => {
+                    if (node.geometry) node.geometry.dispose();
+                    if (node.material) { if (Array.isArray(node.material)) node.material.forEach(m => m.dispose()); else node.material.dispose(); }
+                });
+            });
+            [duo.tinFish, duo.chuotFish, duo.tinImpact, duo.chuotImpact, duo.chuotPrepImpact].forEach(obj => {
+                if (!obj) return;
+                if (obj.parent) obj.parent.remove(obj);
+                obj.traverse(node => {
+                    if (node.geometry) node.geometry.dispose();
+                    if (node.material) { if (Array.isArray(node.material)) node.material.forEach(m => m.dispose()); else node.material.dispose(); }
+                });
+            });
+        }
+        if (this.introNpcChoreo === c.npcChoreo) this.introNpcChoreo = null;
+        if (c.diveWindGroup) {
+            if (c.diveWindGroup.parent) c.diveWindGroup.parent.remove(c.diveWindGroup);
+            c.diveWindGroup.traverse(node => { if (node.geometry) node.geometry.dispose(); });
+            (c.diveWindGroup.userData.materials || []).forEach(material => material.dispose());
+        }
+        if (this.camera && this.camera.up) this.camera.up.set(0, 1, 0);
+        if (c.wings) {
+            if (c.wings.userData.featherGeometry) c.wings.userData.featherGeometry.dispose();
+            if (c.wings.userData.baseGeometry) c.wings.userData.baseGeometry.dispose();
+            (c.wings.userData.materials || []).forEach(material => material.dispose());
+        }
+        if (this.introCloudGroup) {
+            this.scene.remove(this.introCloudGroup);
+            if (this.introCloudGroup.userData.geometry) this.introCloudGroup.userData.geometry.dispose();
+            if (this.introCloudGroup.userData.material) this.introCloudGroup.userData.material.dispose();
+            this.introCloudGroup = null;
+        }
+        if (this.introBirdGroup) {
+            this.scene.remove(this.introBirdGroup);
+            const data = this.introBirdGroup.userData || {};
+            if (data.bodyGeometry) data.bodyGeometry.dispose();
+            if (data.wingGeometry) data.wingGeometry.dispose();
+            if (data.material) data.material.dispose();
+            this.introBirdGroup = null;
+        }
+        this.p.x = c.x;
+        this.p.y = c.z;
+        this.p.buildingHeight = 0;
+        this.p.isMoving = false;
+        this.p.isAtk = false;
+        this.introCinematic = null;
+        const stage = document.getElementById('stage');
+        const overlay = document.getElementById('intro-cinematic-overlay');
+        if (stage) stage.classList.remove('go-cinematic-active');
+        if (overlay) overlay.classList.remove('active');
+        this.saveGame();
+        this.syncMove(true);
+    }
+
+    skipIntroCinematic() {
+        if (!this.introCinematic) return;
+        this.finishIntroCinematic();
+    }
+
     toggleStats() { this.p.showStats = !this.p.showStats; document.getElementById('stat-panel').style.display = this.p.showStats ? 'block' : 'none'; }
     toggleInv() {
         this.p.showInv = !this.p.showInv;
@@ -16883,6 +18079,7 @@ let leafColor = '#2ecc71';
 
     draw() {
         const drawNow = Date.now();
+        this.updateSkyAmbience(drawNow);
         this.updateFishingRodEffects(drawNow);
         this.updateFishingRodX(drawNow);
         this.updateFishingRodTinC(drawNow, false);
@@ -16895,8 +18092,8 @@ let leafColor = '#2ecc71';
         } else if (this.camDist <= 76) {
             this.camFirstPersonZoom = true;
         }
-        this.pRig.root.visible = !this.p.isDead && !this.hidePlayerDuringDialogue &&
-            !this.cityMysteryFirstPerson && !this.camFirstPersonZoom;
+        this.pRig.root.visible = this.introCinematic ? !!this.introCinematic.playerVisible : (!this.p.isDead && !this.hidePlayerDuringDialogue &&
+            !this.cityMysteryFirstPerson && !this.camFirstPersonZoom);
         if ((!tinWorldFrozen || playerCanMoveDuringFreeze) && !this.p.isDead) {
             const runBounce = this.p.isMoving ? Math.abs(Math.sin(Date.now() * 0.028)) * 2.4 : 0;
             const atSeaForDraw = this.isPlayerAtSea();
@@ -17014,6 +18211,26 @@ let leafColor = '#2ecc71';
                 this.pRig.root.position.y += Math.sin(launchT * Math.PI) * 235;
             } else this.p.summonLaunchAt = 0;
         }
+        if (this.introCinematic && this.pRig && this.pRig.root) {
+            const cinematic = this.introCinematic;
+            this.pRig.root.position.set(cinematic.x, cinematic.currentY, cinematic.z);
+            this.pRig.root.visible = !!cinematic.playerVisible;
+            this.pRig.root.rotation.order = 'YXZ';
+            this.pRig.root.rotation.set(cinematic.bodyPitch || 0, cinematic.initialFacing, cinematic.bodyRoll || 0);
+            if (cinematic.playerVisible) {
+                const armBeat = cinematic.phase === 'landing' ? Math.sin(cinematic.elapsed * 0.018) * 0.2 : 0;
+                if (this.pRig.armL) {
+                    this.pRig.armL.rotation.x = -0.62 + armBeat;
+                    this.pRig.armL.rotation.z = 0.32;
+                }
+                if (this.pRig.armR) {
+                    this.pRig.armR.rotation.x = -0.62 - armBeat;
+                    this.pRig.armR.rotation.z = -0.32;
+                }
+                if (this.pRig.legL) this.pRig.legL.rotation.x = cinematic.phase === 'landing' ? 0 : 0.12;
+                if (this.pRig.legR) this.pRig.legR.rotation.x = cinematic.phase === 'landing' ? 0 : -0.12;
+            }
+        }
         const playerFloorHeight = this.p.buildingHeight || 0;
         const playerSeaOffset = this.p.inFishmanShip ? FISHMAN_SHIP.floorY : (this.isPlayerAtSea() ? -34 - (Number(this.p.seaDepth) || 0) : 0);
         const playerFlightOffset = (Number(this.p.fireFruitFlightHeight) || 0) + (Number(this.p.fishingRodChuotCFlightHeight) || 0);
@@ -17039,7 +18256,7 @@ let leafColor = '#2ecc71';
             mesh.material.opacity = this.p.inFishmanShip ? 0.24 : 1;
             mesh.material.depthWrite = !this.p.inFishmanShip;
         });
-        if (this.cityMainRoof) this.cityMainRoof.forEach(mesh => { mesh.visible = !insideMainHouse; });
+        if (this.cityMainRoof) this.cityMainRoof.forEach(mesh => { mesh.visible = this.introCinematic ? false : !insideMainHouse; });
         if (this.cityMainWalls) this.cityMainWalls.forEach(mesh => {
             mesh.material.transparent = insideMainHouse;
             mesh.material.opacity = insideMainHouse ? 0.28 : 1;
@@ -17048,7 +18265,7 @@ let leafColor = '#2ecc71';
         const blueBounds = this.blueHouseBounds;
         const insideBlueHouse = !!blueBounds && this.p.x > blueBounds.minX + 10 && this.p.x < blueBounds.maxX - 10 &&
             this.p.y > blueBounds.minZ + 10 && this.p.y < blueBounds.maxZ - 10;
-        if (this.blueHouseRoof) this.blueHouseRoof.forEach(mesh => { mesh.visible = !insideBlueHouse; });
+        if (this.blueHouseRoof) this.blueHouseRoof.forEach(mesh => { mesh.visible = this.introCinematic ? false : !insideBlueHouse; });
         if (this.blueHouseWalls) this.blueHouseWalls.forEach(mesh => {
             mesh.material.transparent = insideBlueHouse;
             mesh.material.opacity = insideBlueHouse ? 0.28 : 1;
@@ -17060,7 +18277,10 @@ let leafColor = '#2ecc71';
         const shakeX = (Math.random() - 0.5) * this.cam.shake * 2;
         const shakeY = (Math.random() - 0.5) * this.cam.shake * 2;
 
-        if (this.talkCamera) {
+        if (this.introCinematic && this.introCinematic.cameraPosition && this.introCinematic.cameraLookAt) {
+            this.camera.position.copy(this.introCinematic.cameraPosition);
+            this.camera.lookAt(this.introCinematic.cameraLookAt);
+        } else if (this.talkCamera) {
             const tc = this.talkCamera;
             const camX = tc.x + Math.sin(tc.angle) * tc.distance;
             const camZ = tc.z + Math.cos(tc.angle) * tc.distance;
@@ -17100,7 +18320,7 @@ let leafColor = '#2ecc71';
             const meshObj = this.entMeshes[e.id];
             if (!meshObj || tinWorldFrozen) return;
             const entityOnCityIsland = !e.inFishmanShip && e.x >= CITY_ISLAND.x && e.x <= CITY_ISLAND.x + CITY_ISLAND.w && e.y >= CITY_ISLAND.y && e.y <= CITY_ISLAND.y + CITY_ISLAND.h;
-            if (cityIsolationActive && !entityOnCityIsland) {
+            if (cityIsolationActive && !this.introCinematic && !entityOnCityIsland) {
                 if (!meshObj.cityMysteryHidden) {
                     meshObj.cityMysterySavedRootVisible = meshObj.root.visible;
                     meshObj.cityMysterySavedLabelVisible = meshObj.label ? meshObj.label.visible : true;
@@ -17136,9 +18356,11 @@ let leafColor = '#2ecc71';
                 if (meshObj.label) meshObj.label.visible = meshObj.root.visible && (this.p.inFishmanShip || shipDistance <= 2000);
                 if (!meshObj.root.visible) return;
             }
+            // Không cho nhãn NPC/quái/Boss xuất hiện trong cảnh phim.
+            if (this.introCinematic && meshObj.label) meshObj.label.visible = false;
             // Chế độ hiệu năng ẩn NPC, quái và boss ở xa; không xóa entity nên
             // AI, nhiệm vụ, va chạm và trạng thái chiến đấu vẫn được giữ nguyên.
-            if (this.performanceMode && (e.type === 'npc' || e.type === 'mob' || e.type === 'boss')) {
+            if (!this.introCinematic && this.performanceMode && (e.type === 'npc' || e.type === 'mob' || e.type === 'boss')) {
                 const dx = (Number(e.x) || 0) - this.p.x;
                 const dz = (Number(e.y) || 0) - this.p.y;
                 if (dx * dx + dz * dz > 3600 * 3600) {
@@ -17356,6 +18578,7 @@ let leafColor = '#2ecc71';
                 ? ('💀 ĐÃ BỊ HẠ • HỒI SINH ' + respawnLeft + 's')
                 : ('HP ' + Math.floor(hp) + '/' + Math.floor(maxHp) + ' • PvP ' + (o.pvp ? 'BẬT' : 'TẮT'));
             const labelKey = nameText + '|' + Math.floor(hp) + '|' + Math.floor(maxHp) + '|' + subText;
+            if (rig.netLabel) rig.netLabel.visible = !this.introCinematic;
             if (rig.netLabel && rig._networkLabelKey !== labelKey) {
                 rig.netLabel.updateLabel(nameText, hp / maxHp, subText);
                 rig._networkLabelKey = labelKey;
@@ -17440,7 +18663,7 @@ let leafColor = '#2ecc71';
     }
 
     drawMap() { this.mctx.fillStyle="#0c2461"; this.mctx.fillRect(0,0,100,100); DB.ISLANDS.forEach(is => { this.mctx.fillStyle=is.mc; this.mctx.fillRect(50+(is.x-this.p.x)*0.005, 50+(is.y-this.p.y)*0.005, is.w*0.005, is.h*0.005); }); this.mctx.fillStyle=CITY_ISLAND.mc; this.mctx.fillRect(50+(CITY_ISLAND.x-this.p.x)*0.005, 50+(CITY_ISLAND.y-this.p.y)*0.005, CITY_ISLAND.w*0.005, CITY_ISLAND.h*0.005); this.mctx.fillStyle=RAT_TERRITORY.mc; this.mctx.fillRect(50+(RAT_TERRITORY.x-this.p.x)*0.005, 50+(RAT_TERRITORY.y-this.p.y)*0.005, RAT_TERRITORY.w*0.005, RAT_TERRITORY.h*0.005); this.mctx.beginPath(); this.mctx.arc(50, 50, 4, 0, Math.PI * 2); this.mctx.fillStyle = "#f1c40f"; this.mctx.fill(); }
-    loop() { if(this.isRunning) { this.update(); this.draw(); requestAnimationFrame(()=>this.loop()); } }
+    loop() { if(this.isRunning) { if (this.introCinematic) this.updateIntroCinematic(); else this.update(); this.draw(); requestAnimationFrame(()=>this.loop()); } }
 }
 
 /* Hệ thống ngôn ngữ Việt/Anh: mặc định tiếng Việt, dịch các nội dung DOM
