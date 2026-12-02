@@ -273,6 +273,37 @@
         #stage.go-cinematic-active > #intro-cinematic-overlay { visibility:visible !important; }
 
         #start-screen { position: absolute; inset: 0; background: linear-gradient(135deg, #0a3d62 0%, #000 100%); display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 10000; }
+        #start-setup-panel {
+            position:absolute; inset:0; z-index:12; display:none; align-items:center; justify-content:center;
+            box-sizing:border-box; overflow-y:auto; padding:16px 12px;
+            background:rgba(0,7,18,.88); backdrop-filter:blur(7px); -webkit-backdrop-filter:blur(7px);
+            pointer-events:auto;
+        }
+        .start-setup-shell {
+            width:min(520px,96vw); max-height:96%; overflow-y:auto; box-sizing:border-box;
+            padding:clamp(15px,3vw,24px); border:2px solid var(--gold); border-radius:17px;
+            background:linear-gradient(145deg,rgba(9,27,43,.99),rgba(3,9,19,.99));
+            box-shadow:0 0 30px rgba(0,190,255,.2),inset 0 0 22px rgba(255,255,255,.035);
+        }
+        .start-setup-shell h2 { margin:0; color:var(--gold); text-align:center; font-size:clamp(19px,4vw,27px); letter-spacing:.6px; }
+        .start-setup-subtitle { margin:8px 0 16px; color:#c7dbe8; text-align:center; font-size:11px; line-height:1.55; }
+        .start-setup-section { margin:10px 0; padding:12px; border:1px solid rgba(241,196,15,.35); border-radius:10px; background:rgba(0,0,0,.3); }
+        .start-setup-section h3 { margin:0 0 9px; color:#ffe27a; font-size:12px; text-align:center; }
+        .start-setup-choice-row { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+        .start-setup-choice-btn { min-height:43px; padding:8px 6px; border:1px solid #526273; border-radius:8px; background:#20364a; color:#fff; font-size:11px; font-weight:1000; cursor:pointer; }
+        .start-setup-choice-btn.selected { border:2px solid #5cffad; background:linear-gradient(90deg,#126b48,#159b69); box-shadow:0 0 11px rgba(46,204,113,.22); }
+        .start-setup-help { margin:8px 0 0; color:#c4d0dc; font-size:9px; line-height:1.5; text-align:center; }
+        .start-setup-actions { display:flex; gap:9px; margin-top:14px; }
+        .start-setup-actions button { flex:1; min-height:44px; border:0; border-radius:9px; font-weight:1000; cursor:pointer; }
+        #start-setup-back { color:#fff; background:#475569; }
+        #start-setup-continue { color:#111; background:linear-gradient(180deg,#ffe27a,#e3a900); box-shadow:0 3px 0 #805b00; }
+        @media(max-width:600px) {
+            #start-setup-panel { padding:8px; }
+            .start-setup-shell { max-height:98%; padding:14px 10px; }
+            .start-setup-section { padding:9px; }
+            .start-setup-choice-btn { min-height:41px; font-size:10px; }
+        }
+
         #character-select-panel {
             position:absolute; inset:0; z-index:8; display:none; align-items:center; justify-content:center;
             box-sizing:border-box; overflow-y:auto; padding:18px 12px;
@@ -594,6 +625,31 @@
     <h1 style="color: var(--gold); text-shadow: 3px 3px #000; margin-bottom: 10px; font-size: 40px;">GRAND OCEAN 3D</h1>
     <input type="text" id="name-input" placeholder="Nhập tên của bạn..." maxlength="12">
     <button id="btn-play" onclick="G.startGame()">VÀO CHƠI</button>
+    <div id="start-setup-panel" role="dialog" aria-modal="true" aria-labelledby="start-setup-title">
+        <div class="start-setup-shell">
+            <h2 id="start-setup-title">THIẾT LẬP TRƯỚC KHI VÀO GAME</h2>
+            <p class="start-setup-subtitle">Chọn ngôn ngữ và chế độ hiệu năng trước khi chuyển sang màn hình chọn nhân vật.</p>
+            <div class="start-setup-section">
+                <h3>🌐 NGÔN NGỮ</h3>
+                <div class="start-setup-choice-row">
+                    <button type="button" class="start-setup-choice-btn" id="start-setup-language-vi" onclick="G.selectStartLanguage('vi')">🇻🇳 TIẾNG VIỆT</button>
+                    <button type="button" class="start-setup-choice-btn" id="start-setup-language-en" onclick="G.selectStartLanguage('en')">🇬🇧 ENGLISH</button>
+                </div>
+            </div>
+            <div class="start-setup-section">
+                <h3>🚀 HIỆU NĂNG</h3>
+                <div class="start-setup-choice-row">
+                    <button type="button" class="start-setup-choice-btn" id="start-setup-performance-on" onclick="G.selectStartPerformance(true)">🚀 BẬT TỐI ƯU</button>
+                    <button type="button" class="start-setup-choice-btn" id="start-setup-performance-off" onclick="G.selectStartPerformance(false)">🎨 TẮT TỐI ƯU</button>
+                </div>
+                <p class="start-setup-help">BẬT: giảm tải, phù hợp điện thoại và máy yếu. TẮT: giữ đồ họa gốc, phù hợp thiết bị mạnh.</p>
+            </div>
+            <div class="start-setup-actions">
+                <button id="start-setup-back" type="button" onclick="G.closeStartSetup()">QUAY LẠI</button>
+                <button id="start-setup-continue" type="button" onclick="G.continueStartSetup()">TIẾP TỤC →</button>
+            </div>
+        </div>
+    </div>
     <div id="character-select-panel" role="dialog" aria-modal="true" aria-labelledby="character-select-title">
         <div class="character-select-shell">
             <h2 id="character-select-title">CHỌN NHÂN VẬT</h2>
@@ -1844,6 +1900,10 @@ const GO_SECURITY_SAVE_V3 = (() => {
             safe.fishingRodXStartedAt = clampNumber(data.fishingRodXStartedAt,now-5000,now+1000) || 0;
             safe.fishingRodTinCStartedAt = clampNumber(data.fishingRodTinCStartedAt,now-6000,now+1000) || 0;
             safe.fishingRodChuotCStartedAt = clampNumber(data.fishingRodChuotCStartedAt,now-7500,now+1000) || 0;
+            safe.fishingRodLamCStartedAt = clampNumber(data.fishingRodLamCStartedAt,now-6000,now+1000) || 0;
+            safe.fishingRodLamCFacingFrom = clampNumber(data.fishingRodLamCFacingFrom,-1000,1000);
+            safe.fishingRodLamCFacingTo = clampNumber(data.fishingRodLamCFacingTo,-1000,1000);
+            safe.fishingRodLamCFacingAfter = clampNumber(data.fishingRodLamCFacingAfter,-1000,1000);
             safe.fishingRodChuotCFacingFrom = clampNumber(data.fishingRodChuotCFacingFrom,-1000,1000);
             safe.fishingRodChuotCFacingTo = clampNumber(data.fishingRodChuotCFacingTo,-1000,1000);
             safe.fishingDuelLossStartedAt = clampNumber(data.fishingDuelLossStartedAt,now-3000,now+1000) || 0;
@@ -2054,9 +2114,10 @@ class Game {
         this.cvs = document.getElementById('gameCanvas');
         this.mcvs = document.getElementById('mCanvas'); this.mctx = this.mcvs.getContext('2d');
         this.isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-        // Mặc định TẮT để đồ họa và cách dựng cảnh giữ nguyên như phiên bản gốc.
-        this.performanceMode = false;
-        try { this.performanceMode = localStorage.getItem('grand_ocean_performance_mode_v1') === '1'; } catch (error) {}
+        // Mỗi lần mở game đều tự động bật tối ưu hiệu năng làm mặc định.
+        // Người chơi vẫn có thể tắt thủ công trong Cài đặt ở phiên chơi hiện tại.
+        this.performanceMode = true;
+        try { localStorage.setItem('grand_ocean_performance_mode_v1', '1'); } catch (error) {}
         this.mobileControlMode = 'default';
         this.cameraSensitivity = 1;
         this.settingsShowFPS = false;
@@ -2149,6 +2210,10 @@ class Game {
             selectedMelee: 'combat', // 'combat' | 'electric' | 'fishman' | 'lambeo' | 'tin'
             selectedSword: null,     // null | 'fireant' | 'mythic' | 'summon'
             fishingRodEquipped: false,
+            fishingRodLamCStartedAt: 0,
+            fishingRodLamCFacingFrom: null,
+            fishingRodLamCFacingTo: null,
+            fishingRodLamCFacingAfter: null,
             fishingRodChuotCStartedAt: 0,
             fishingRodChuotCFacingFrom: null,
             fishingRodChuotCFacingTo: null,
@@ -2160,7 +2225,7 @@ class Game {
             longBaKhiTrialPaid: false, longBaKhiDefeated: false,
             huyHuy20DamageUnlocked: false,
             hasHaki: false, hakiActive: false,
-            cds: { combatZ:0, fireantZ:0, fireantX:0, mythicZ:0, mythicX:0, mythicC:0, electricZ:0, electricX:0, fishmanZ:0, fishmanX:0, summonZ:0, summonX:0, lamBeoZ:0, lamBeoX:0, tinZ:0, tinX:0, fireFruitZ:0, fireFruitX:0, fireFruitC:0, fishingRodZ:0, fishingRodX:0, fishingRodTinC:0 },
+            cds: { combatZ:0, fireantZ:0, fireantX:0, mythicZ:0, mythicX:0, mythicC:0, electricZ:0, electricX:0, fishmanZ:0, fishmanX:0, summonZ:0, summonX:0, lamBeoZ:0, lamBeoX:0, tinZ:0, tinX:0, fireFruitZ:0, fireFruitX:0, fireFruitC:0, fishingRodZ:0, fishingRodX:0, fishingRodTinC:0, fishingRodLamC:0 },
             fireFruitFlying: false, fireFruitFlightHeight: 0,
             isSlamming: false, isShooting: false, isMythicUltimate: false,
             fireFruitCAnimation: false, fireFruitCStartedAt: 0,
@@ -2229,6 +2294,8 @@ class Game {
         this.fishingRodTinCState = null;
         // Chiêu C cần câu độc quyền của nhân vật Chuột Béo.
         this.fishingRodChuotCState = null;
+        // Chiêu C Bát Quái Lục Ảnh độc quyền của nhân vật Lâm Béo.
+        this.fishingRodLamCState = null;
         this.fishingRodTinCBaguaGroup = null;
         // Hai phân thân Tin12345khang dùng riêng cho cú giáng Bát Quái C.
         this.fishingRodTinCShadowRigs = null;
@@ -2752,6 +2819,76 @@ class Game {
         rig.root.userData.specialCharacter = characterId;
     }
 
+    openStartSetup() {
+        if (this.isRunning) return;
+        const panel = document.getElementById('start-setup-panel');
+        const nameInput = document.getElementById('name-input');
+        const playButton = document.getElementById('btn-play');
+        if (!panel) { this.openCharacterSelect(); return; }
+        this._startSetupConfirmed = false;
+        this._startSetupOpen = true;
+        if (nameInput) nameInput.style.display = 'none';
+        if (playButton) playButton.style.display = 'none';
+        panel.style.display = 'flex';
+        this.updateStartSetupUI();
+    }
+
+    closeStartSetup() {
+        const panel = document.getElementById('start-setup-panel');
+        const nameInput = document.getElementById('name-input');
+        const playButton = document.getElementById('btn-play');
+        if (panel) panel.style.display = 'none';
+        if (!this.isRunning) {
+            if (nameInput) nameInput.style.display = '';
+            if (playButton) playButton.style.display = '';
+        }
+        this._startSetupOpen = false;
+        this._startSetupConfirmed = false;
+    }
+
+    continueStartSetup() {
+        if (this.isRunning) return;
+        const panel = document.getElementById('start-setup-panel');
+        if (panel) panel.style.display = 'none';
+        this._startSetupOpen = false;
+        this._startSetupConfirmed = true;
+        this.openCharacterSelect();
+    }
+
+    selectStartLanguage(language) {
+        this.setLanguage(language);
+        this.updateStartSetupUI();
+    }
+
+    selectStartPerformance(enabled) {
+        this.setPerformanceMode(!!enabled);
+        this.updateStartSetupUI();
+    }
+
+    updateStartSetupUI() {
+        const language = this.getLanguage ? this.getLanguage() : 'vi';
+        const languageVi = document.getElementById('start-setup-language-vi');
+        const languageEn = document.getElementById('start-setup-language-en');
+        const performanceOn = document.getElementById('start-setup-performance-on');
+        const performanceOff = document.getElementById('start-setup-performance-off');
+        if (languageVi) {
+            languageVi.classList.toggle('selected', language === 'vi');
+            languageVi.setAttribute('aria-pressed', language === 'vi' ? 'true' : 'false');
+        }
+        if (languageEn) {
+            languageEn.classList.toggle('selected', language === 'en');
+            languageEn.setAttribute('aria-pressed', language === 'en' ? 'true' : 'false');
+        }
+        if (performanceOn) {
+            performanceOn.classList.toggle('selected', !!this.performanceMode);
+            performanceOn.setAttribute('aria-pressed', this.performanceMode ? 'true' : 'false');
+        }
+        if (performanceOff) {
+            performanceOff.classList.toggle('selected', !this.performanceMode);
+            performanceOff.setAttribute('aria-pressed', !this.performanceMode ? 'true' : 'false');
+        }
+    }
+
     openCharacterSelect() {
         const panel = document.getElementById('character-select-panel');
         const nameInput = document.getElementById('name-input');
@@ -2768,6 +2905,7 @@ class Game {
         }
         this._characterSelectionChanged = false;
         this._characterSelectFromSettings = openedInGame;
+        this._characterSelectReturnToSetup = !openedInGame && !!this._startSetupConfirmed;
         this._characterSelectOriginalParent = panel.parentElement;
         this.pendingCharacter = ['default','long','huy','lam','chuot','kiet','tin12345khang','gia_beo'].includes(savedSkin) ? savedSkin : 'default';
         if (nameInput) nameInput.style.display = 'none';
@@ -2789,6 +2927,7 @@ class Game {
         const nameInput = document.getElementById('name-input');
         const playButton = document.getElementById('btn-play');
         const openedInGame = !!this._characterSelectFromSettings;
+        const returnToSetup = !openedInGame && !!this._characterSelectReturnToSetup;
         if (panel) {
             panel.style.display = 'none';
             if (openedInGame && this._characterSelectOriginalParent) {
@@ -2797,11 +2936,20 @@ class Game {
                 panel.style.zIndex = '';
             }
         }
-        if (!openedInGame) {
+        if (!openedInGame && returnToSetup) {
+            const setupPanel = document.getElementById('start-setup-panel');
+            if (nameInput) nameInput.style.display = 'none';
+            if (playButton) playButton.style.display = 'none';
+            if (setupPanel) setupPanel.style.display = 'flex';
+            this._startSetupOpen = true;
+            this.updateStartSetupUI();
+        } else if (!openedInGame) {
             if (nameInput) nameInput.style.display = '';
             if (playButton) playButton.style.display = '';
+            this._startSetupConfirmed = false;
         }
         this._characterSelectFromSettings = false;
+        this._characterSelectReturnToSetup = false;
         this._characterSelectOriginalParent = null;
         const confirmButton = document.getElementById('character-select-confirm');
         if (confirmButton) confirmButton.textContent = 'XÁC ĐỊNH – VÀO GAME';
@@ -2857,7 +3005,7 @@ class Game {
             const allowed = ['default','long','huy','lam','chuot','kiet','tin12345khang','gia_beo'];
             const selectedCharacter = allowed.includes(this.pendingCharacter) ? this.pendingCharacter : 'default';
             const zActive = this.p.fishingRodZStartedAt && Date.now() - this.p.fishingRodZStartedAt < 1650;
-            if (this.fishingRodTinCState || this.fishingRodChuotCState || this.fishingRodXState || zActive) {
+            if (this.fishingRodTinCState || this.fishingRodChuotCState || this.fishingRodLamCState || this.fishingRodXState || zActive) {
                 this.showMsg('⏳ Hãy đợi hoạt ảnh chiêu cần câu kết thúc rồi đổi nhân vật!');
                 return;
             }
@@ -2908,6 +3056,11 @@ class Game {
         this.scene.add(this.pRig.root);
         this.pRig.label.updateLabel((this.p.pvp ? '⚔️ ' : '') + this.p.name);
         document.getElementById('character-select-panel').style.display = 'none';
+        const startSetupPanel = document.getElementById('start-setup-panel');
+        if (startSetupPanel) startSetupPanel.style.display = 'none';
+        this._startSetupOpen = false;
+        this._startSetupConfirmed = false;
+        this._characterSelectReturnToSetup = false;
         document.getElementById('start-screen').style.display = 'none';
         this.startIntroCinematic();
         if (!this.isRunning) {
@@ -3333,6 +3486,7 @@ class Game {
             this.p.cds.fishingRodZ = this.p.cds.fishingRodZ || 0;
             this.p.cds.fishingRodX = this.p.cds.fishingRodX || 0;
             this.p.cds.fishingRodTinC = this.p.cds.fishingRodTinC || 0;
+            this.p.cds.fishingRodLamC = this.p.cds.fishingRodLamC || 0;
             if (String(this.p.equippedFruit || '').toLowerCase() === 'trái tim mythic') this.p.equippedFruit = null;
             this.p.equipFireFruit = !!this.p.equipFireFruit && this.p.equippedFruit === 'Trái Lửa' && (this.p.inv || []).some(item => item.n === 'Trái Lửa' && Number(item.q) > 0);
             this.p.fireFruitFlying = false;
@@ -3867,7 +4021,11 @@ class Game {
 
     setPerformanceMode(enabled) {
         const next = !!enabled;
-        if (this.performanceMode === next) { this.updateSettingsUI(); return; }
+        if (this.performanceMode === next) {
+            this.updateSettingsUI();
+            this.updateStartSetupUI();
+            return;
+        }
         this.performanceMode = next;
         if (this.skyAmbience) this.skyAmbience.visible = !next;
         try { localStorage.setItem('grand_ocean_performance_mode_v1', next ? '1' : '0'); } catch (error) {}
@@ -3889,7 +4047,8 @@ class Game {
             this.updatePerformanceIslandVisibility(this.isCityMysteryLocked());
         }
         this.updateSettingsUI();
-        this.showMsg(next ? '🚀 ĐÃ BẬT TỐI ƯU HIỆU NĂNG!' : '🎨 ĐÃ TẮT TỐI ƯU — ĐỒ HỌA TRỞ VỀ NHƯ BẢN GỐC.');
+        this.updateStartSetupUI();
+        if (this.isRunning) this.showMsg(next ? '🚀 ĐÃ BẬT TỐI ƯU HIỆU NĂNG!' : '🎨 ĐÃ TẮT TỐI ƯU — ĐỒ HỌA TRỞ VỀ NHƯ BẢN GỐC.');
     }
 
     toggleFullscreen() {
@@ -4256,6 +4415,7 @@ class Game {
             else if (p.equipFireAnt) { skill='KIẾN LỬA X'; color='#ff6b35'; ready=(cd.fireantX||0)<=0; }
             else if (p.equipElectric) { skill='ĐIỆN X'; color='#f39c12'; ready=(cd.electricX||0)<=0; }
         } else if (slot === 'C' && p.fishingRodEquipped && p.specialCharacter === 'tin12345khang') { skill='BÁT QUÁI CẦN CÂU C'; color='#8beaff'; ready=(cd.fishingRodTinC||0)<=0 && !!(this.fishingState && this.fishingState.phase === 'catch'); }
+        else if (slot === 'C' && p.fishingRodEquipped && p.specialCharacter === 'lam') { skill='LỤC ẢNH CẦN CÂU C'; color='#b66cff'; ready=(cd.fishingRodLamC||0)<=0 && !!(this.fishingState && this.fishingState.phase === 'catch'); }
         else if (slot === 'C' && p.equipFireFruit) { skill='TRÁI LỬA C'; color='#ff8b32'; ready=(cd.fireFruitC||0)<=0; }
         else if (slot === 'C' && p.equipMythic) { skill='MYTHIC C'; color='#a29bfe'; ready=(cd.mythicC||0)<=0; }
         else if (slot === 'F' && p.equipFireFruit) { skill='TRÁI LỬA F'; color='#ff7138'; ready=true; }
@@ -4405,7 +4565,7 @@ class Game {
             this.p.pvp ? 1 : 0, this.p.isMoving ? 1 : 0, this.p.isAtSea ? 1 : 0,
             Math.round(Number(this.p.seaDepth) || 0), this.p.inFishmanShip ? 1 : 0,
             this.p.specialCharacter || 'default', this.p.race || 'human',
-            this.p.fishingRodEquipped ? 1 : 0, fishState ? fishState.castId : '', fishState ? fishState.phase : '',
+            this.p.fishingRodEquipped ? 1 : 0, Math.round(Number(this.p.fishingRodLamCStartedAt) || 0), Math.round((Number(this.p.fishingRodLamCFacingAfter) || 0) * 1000), fishState ? fishState.castId : '', fishState ? fishState.phase : '',
             fishState && fishState.shoreCast ? 1 : 0,
             fishState ? fishState.fishKind : '', fishState ? Math.ceil(fishState.hp || 0) : 0,
             fishState ? Math.ceil(fishState.shieldHp || 0) : 0,
@@ -4470,6 +4630,10 @@ class Game {
             fishingRodXStartedAt: this.p.fishingRodXStartedAt || 0,
             fishingRodTinCStartedAt: this.p.fishingRodTinCStartedAt || 0,
             fishingRodChuotCStartedAt: this.p.fishingRodChuotCStartedAt || 0,
+            fishingRodLamCStartedAt: this.p.fishingRodLamCStartedAt || 0,
+            fishingRodLamCFacingFrom: Number.isFinite(this.p.fishingRodLamCFacingFrom) ? this.p.fishingRodLamCFacingFrom : null,
+            fishingRodLamCFacingTo: Number.isFinite(this.p.fishingRodLamCFacingTo) ? this.p.fishingRodLamCFacingTo : null,
+            fishingRodLamCFacingAfter: Number.isFinite(this.p.fishingRodLamCFacingAfter) ? this.p.fishingRodLamCFacingAfter : null,
             fishingRodChuotCFacingFrom: Number.isFinite(this.p.fishingRodChuotCFacingFrom) ? this.p.fishingRodChuotCFacingFrom : null,
             fishingRodChuotCFacingTo: Number.isFinite(this.p.fishingRodChuotCFacingTo) ? this.p.fishingRodChuotCFacingTo : null,
             fishingDuelLossStartedAt: this.fishingDuelLossStartedAt || 0,
@@ -5372,7 +5536,7 @@ class Game {
     }
 
     showMsg(text) { const container = document.getElementById('game-msg'); const msg = document.createElement('div'); msg.className = 'msg-item'; msg.innerText = text; container.appendChild(msg); setTimeout(() => msg.remove(), 3000); }
-    startGame() { this.openCharacterSelect(); }
+    startGame() { this.openStartSetup(); }
 
     createIntroGoldenWings() {
         if (!this.pRig || !this.pRig.root) return null;
@@ -7455,7 +7619,7 @@ class Game {
 
         document.getElementById('skill-z-btn').style.display = (isAnyEquipped || fireFruitActive) ? 'flex' : 'none'; 
         document.getElementById('skill-x-btn').style.display = (this.p.fishingRodEquipped || this.p.equipFireAnt || this.p.equipMythic || this.p.equipElectric || this.p.equipFishman || this.p.equipSummonStaff || this.p.equipLamBeo || this.p.equipTin || fireFruitActive) ? 'flex' : 'none'; 
-        document.getElementById('skill-c-btn').style.display = (this.p.equipMythic || fireFruitActive || (this.p.fishingRodEquipped && ['tin12345khang','chuot'].includes(this.p.specialCharacter))) ? 'flex' : 'none';
+        document.getElementById('skill-c-btn').style.display = (this.p.equipMythic || fireFruitActive || (this.p.fishingRodEquipped && ['tin12345khang','chuot','lam'].includes(this.p.specialCharacter))) ? 'flex' : 'none';
         const btnFruitF = document.getElementById('skill-f-btn');
         if (btnFruitF) {
             btnFruitF.style.display = fireFruitActive ? 'flex' : 'none';
@@ -8777,6 +8941,15 @@ class Game {
             }
             this.publishSkillCast('C');
             this.performFishingRodChuotC();
+            return;
+        }
+        if (this.p.fishingRodEquipped && this.p.specialCharacter === 'lam') {
+            if (!this.fishingState || this.fishingState.phase !== 'catch') {
+                this.showMsg('🩸 Cần C Lục Ảnh của Lâm Béo chỉ dùng được khi cá đã cắn câu!');
+                return;
+            }
+            this.publishSkillCast('C');
+            this.performFishingRodLamC();
             return;
         }
         if (this.p.equipFireFruit) {
@@ -11466,6 +11639,401 @@ class Game {
         });
     }
 
+
+    // Chiêu C đặc biệt của Lâm Béo: cắm cần, mở Bát Quái lớn gấp đôi,
+    // triệu hồi sáu bóng Lâm, tụ lực rồi hợp thể giáng xuống.
+    performFishingRodLamC() {
+        if (!this.p.fishingRodEquipped || this.p.specialCharacter !== 'lam' || this.p.isDead) return false;
+        if (!this.fishingState || this.fishingState.phase !== 'catch') {
+            this.showMsg('🩸 Cần C Lục Ảnh của Lâm Béo chỉ dùng được khi cá đã cắn câu!');
+            return false;
+        }
+        if (this.fishingRodLamCState || this.fishingRodChuotCState || this.fishingRodTinCState ||
+            this.fishingRodXState || (this.p.cds.fishingRodLamC || 0) > 0) return false;
+
+        const now = Date.now();
+        const fishX = Number(this.fishingState.fishX ?? this.fishingState.targetX ?? (this.p.x + Math.sin(this.p.facing) * 100));
+        const fishZ = Number(this.fishingState.fishZ ?? this.fishingState.targetZ ?? (this.p.y + Math.cos(this.p.facing) * 100));
+        const fishFacing = Math.atan2(fishX - this.p.x, fishZ - this.p.y);
+        const originalFacing = Number(this.p.facing) || 0;
+
+        this.p.cds.fishingRodLamC = 17000;
+        this.p.fishingRodLamCStartedAt = now;
+        this.p.fishingRodLamCFacingFrom = originalFacing;
+        // Trước cú giáng, Lâm xoay 180 độ ra phía sau rồi mới bổ cần xuống.
+        this.p.fishingRodLamCFacingTo = originalFacing + Math.PI;
+        // Sau cú giáng, quay mặt lại đúng hướng cá đang ở.
+        this.p.fishingRodLamCFacingAfter = fishFacing;
+        this.p.isMoving = false;
+        this.p.isAtk = false;
+        this.p.isSlamming = false;
+        this.fishingRodLamCState = {
+            startedAt: now,
+            impactAt: now + 4000,
+            endsAt: now + 5000,
+            originalFacing,
+            fishFacing,
+            impactDone: false,
+            lastSyncAt: 0
+        };
+        this.syncMove(true);
+        this.createParticles(this.p.x, this.p.y, '#9b55ff', this.performanceMode ? 14 : 24, 12);
+        this.showMsg('🩸 LÂM BÉO – CẦN C LỤC ẢNH! Sáu bóng hợp thể, Bát Quái giáng xuống 1.500 sát thương!');
+        return true;
+    }
+
+    getFishingRodLamCVisualState(startedAt, facingFrom = null, facingTo = null, now = Date.now(), facingAfter = null) {
+        const start = Number(startedAt) || 0;
+        const elapsed = now - start;
+        const duration = 5000;
+        if (!start || elapsed < 0 || elapsed >= duration) {
+            return { active: false, elapsed, facing: null, phase: 'idle' };
+        }
+        const ease = value => {
+            const t = Math.max(0, Math.min(1, value));
+            return t * t * (3 - 2 * t);
+        };
+        let facing = Number.isFinite(facingFrom) ? Number(facingFrom) : null;
+        if (Number.isFinite(facingFrom) && Number.isFinite(facingTo) && elapsed >= 2000) {
+            const t = ease((elapsed - 2000) / 650);
+            const delta = Math.atan2(Math.sin(facingTo - facingFrom), Math.cos(facingTo - facingFrom));
+            facing = Number(facingFrom) + delta * t;
+        }
+        // Sau khi chạm đất, Lâm xoay trở lại nhìn thẳng về phía con cá.
+        if (Number.isFinite(facing) && Number.isFinite(facingAfter) && elapsed >= 4400) {
+            const t = ease((elapsed - 4400) / 500);
+            const delta = Math.atan2(Math.sin(facingAfter - facing), Math.cos(facingAfter - facing));
+            facing = facing + delta * t;
+        }
+        let phase = 'plant';
+        if (elapsed >= 2000 && elapsed < 3000) phase = 'charge';
+        else if (elapsed >= 3000 && elapsed < 4000) phase = 'converge';
+        else if (elapsed >= 4000) phase = 'slam';
+        return { active: true, elapsed, facing, phase };
+    }
+
+    ensureFishingRodLamCVisuals(rig) {
+        if (!rig || !rig.root || !this.scene) return null;
+        if (rig.lamFishingCVisuals) return rig.lamFishingCVisuals;
+
+        // Dùng đúng mẫu Bát Quái của Tin để hình quẻ, Thái Cực và màu sắc đồng nhất.
+        // Vật liệu được clone riêng để hiệu ứng mờ của Lâm không ảnh hưởng Bát Quái Tin.
+        if (!this.fishingRodTinCBaguaGroup) this.createFishingRodTinCBagua();
+        const group = this.fishingRodTinCBaguaGroup.clone(true);
+        group.name = 'lam-fishing-c-luc-anh-bagua';
+        group.traverse(node => {
+            if (!node.isMesh || !node.material) return;
+            node.material = Array.isArray(node.material)
+                ? node.material.map(material => material.clone())
+                : node.material.clone();
+            if (node.material) {
+                const mats = Array.isArray(node.material) ? node.material : [node.material];
+                mats.forEach(material => {
+                    material.transparent = true;
+                    material.depthWrite = false;
+                    material.needsUpdate = true;
+                });
+            }
+        });
+        group.visible = false;
+        this.scene.add(group);
+
+        // Phân thân giữ màu/vật liệu giống NPC Lâm, chỉ giảm độ đậm và độ mờ;
+        // không phủ MeshBasicMaterial đen lên toàn bộ cơ thể nữa.
+        const shadows = [];
+        for (let i = 0; i < 6; i++) {
+            const clone = rig.root.clone(true);
+            clone.name = 'lam-fishing-c-shadow-' + i;
+            clone.traverse(node => {
+                if (node.isSprite || (node.name && node.name.includes('character-fishing-rod'))) {
+                    node.visible = false;
+                }
+                if (node.isMesh && node.material) {
+                    node.material = Array.isArray(node.material)
+                        ? node.material.map(material => {
+                            const copy = material.clone();
+                            copy.transparent = true;
+                            copy.opacity = (Number.isFinite(material.opacity) ? material.opacity : 1) * 0.45;
+                            copy.depthWrite = false;
+                            copy.needsUpdate = true;
+                            copy.userData.lamShadowBaseOpacity = Number.isFinite(material.opacity) ? material.opacity : 1;
+                            return copy;
+                        })
+                        : (() => {
+                            const copy = node.material.clone();
+                            copy.transparent = true;
+                            copy.opacity = (Number.isFinite(node.material.opacity) ? node.material.opacity : 1) * 0.45;
+                            copy.depthWrite = false;
+                            copy.needsUpdate = true;
+                            copy.userData.lamShadowBaseOpacity = Number.isFinite(node.material.opacity) ? node.material.opacity : 1;
+                            return copy;
+                        })();
+                    node.castShadow = false;
+                    node.receiveShadow = false;
+                }
+            });
+            // Giữ nguyên đúng kích thước gốc của rig Lâm (bao gồm tỉ lệ thân/người
+            // và phần scale riêng của nhân vật), không thu nhỏ phân thân còn 82%.
+            clone.userData.lamShadowBaseScale = clone.scale.clone();
+            clone.visible = false;
+            this.scene.add(clone);
+            shadows.push(clone);
+        }
+        rig.lamFishingCVisuals = { group, shadows };
+        return rig.lamFishingCVisuals;
+    }
+
+    updateFishingRodLamCVisuals(rig, data, now = Date.now()) {
+        if (!rig || !rig.root) return;
+        const visual = this.getFishingRodLamCVisualState(
+            data.fishingRodLamCStartedAt,
+            data.fishingRodLamCFacingFrom,
+            data.fishingRodLamCFacingTo,
+            now,
+            data.fishingRodLamCFacingAfter
+        );
+        const visuals = visual.active ? this.ensureFishingRodLamCVisuals(rig) : rig.lamFishingCVisuals;
+        if (!visuals) return;
+        if (!visual.active) {
+            visuals.group.visible = false;
+            visuals.shadows.forEach(shadow => shadow.visible = false);
+            return;
+        }
+
+        const elapsed = visual.elapsed;
+        const ease = value => {
+            const t = Math.max(0, Math.min(1, value));
+            return t * t * (3 - 2 * t);
+        };
+        const root = rig.root;
+        visuals.group.visible = elapsed < 4700;
+        // Đặt Bát Quái thấp sát mặt đất giống Tin: làm con trực tiếp của rig,
+        // Hạ Bát Quái sát mặt đất ngay dưới bàn chân, không nổi lên thân nhân vật.
+        if (visuals.group.parent !== root) root.add(visuals.group);
+        visuals.group.position.set(0, 0.12, 0);
+        visuals.group.rotation.set(-Math.PI / 2, 0, 0);
+        const expand = ease(Math.min(1, elapsed / 2000));
+        visuals.group.scale.setScalar(Math.max(0.015, expand * 3.975));
+        visuals.group.traverse(node => {
+            if (!node.isMesh || !node.material) return;
+            const mats = Array.isArray(node.material) ? node.material : [node.material];
+            mats.forEach(material => {
+                const baseOpacity = Number.isFinite(material.userData.lamBaseOpacity)
+                    ? material.userData.lamBaseOpacity
+                    : (material.userData.lamBaseOpacity = material.opacity);
+                material.opacity = elapsed > 4200
+                    ? baseOpacity * Math.max(0, 1 - (elapsed - 4200) / 500)
+                    : baseOpacity;
+            });
+        });
+
+        const appear = Math.max(0, Math.min(1, (elapsed - 500) / 450));
+        visuals.shadows.forEach((shadow, i) => {
+            if (elapsed < 500 || elapsed >= 4300) {
+                shadow.visible = false;
+                return;
+            }
+            // Sáu bóng bay về lần lượt, không nhập vào cùng một điểm trong cùng lúc.
+            // Mỗi bóng bắt đầu sau bóng trước 180 ms và mất đi khi chạm vào Lâm.
+            const flightStart = 3000 + i * 180;
+            const flightDuration = 300;
+            const flightProgress = ease((elapsed - flightStart) / flightDuration);
+            const hasStartedFlying = elapsed >= flightStart;
+            if (hasStartedFlying && elapsed >= flightStart + flightDuration) {
+                shadow.visible = false;
+                return;
+            }
+            shadow.visible = true;
+            const angle = i * Math.PI / 3 + Math.PI / 6;
+            const radius = 194;
+            const startX = root.position.x + Math.cos(angle) * radius;
+            const startZ = root.position.z + Math.sin(angle) * radius;
+            const bob = Math.sin(elapsed * 0.008 + i) * 4;
+            const fly = hasStartedFlying ? flightProgress : 0;
+            shadow.position.set(
+                startX + (root.position.x - startX) * fly,
+                root.position.y + 1 + bob * (1 - fly) + 42 * fly,
+                startZ + (root.position.z - startZ) * fly
+            );
+            shadow.rotation.set(0, Math.atan2(root.position.x - shadow.position.x, root.position.z - shadow.position.z), 0);
+            const scaleFade = Math.max(0.04, 1 - Math.max(0, elapsed - flightStart) / 420);
+            const baseScale = shadow.userData.lamShadowBaseScale;
+            if (baseScale) shadow.scale.copy(baseScale).multiplyScalar(scaleFade);
+            else shadow.scale.setScalar(scaleFade);
+            const shadowFade = appear * (hasStartedFlying ? Math.max(0, 1 - flightProgress) : 1);
+            shadow.traverse(node => {
+                if (!node.isMesh || !node.material) return;
+                const mats = Array.isArray(node.material) ? node.material : [node.material];
+                mats.forEach(material => {
+                    const base = Number.isFinite(material.userData.lamShadowBaseOpacity)
+                        ? material.userData.lamShadowBaseOpacity : 1;
+                    material.opacity = base * 0.45 * shadowFade;
+                });
+            });
+        });
+
+        // Hai tay nâng cần qua đầu khi tụ lực; sáu bóng bắt đầu lao về tâm ở giây thứ ba.
+        if (elapsed < 450) {
+            const t = ease(elapsed / 450);
+            rig.armR.rotation.x = -0.2 - 1.15 * t;
+            rig.armL.rotation.x = -0.15 - 0.95 * t;
+            rig.armR.rotation.z = -0.3;
+            rig.armL.rotation.z = 0.3;
+            if (rig.fishingRodGroup) {
+                rig.fishingRodGroup.position.set(0, 13, 14);
+                rig.fishingRodGroup.rotation.set(2.05 * t, 0, -0.18 + 0.18 * t);
+            }
+        } else if (elapsed < 2000) {
+            rig.armR.rotation.x = -1.2;
+            rig.armL.rotation.x = -1.05;
+            rig.armR.rotation.z = -0.28;
+            rig.armL.rotation.z = 0.28;
+            if (rig.fishingRodGroup) {
+                rig.fishingRodGroup.position.set(0, 12, 15);
+                rig.fishingRodGroup.rotation.set(2.05, 0, 0);
+            }
+        } else if (elapsed < 3000) {
+            const t = ease((elapsed - 2000) / 1000);
+            rig.armR.rotation.x = -1.2 - 1.05 * t;
+            rig.armL.rotation.x = -1.05 - 1.15 * t;
+            rig.armR.rotation.z = -0.32;
+            rig.armL.rotation.z = 0.32;
+            if (rig.fishingRodGroup) {
+                rig.fishingRodGroup.position.set(0, 23 + 5 * t, 7);
+                rig.fishingRodGroup.rotation.set(-0.35, 0, -0.18);
+            }
+        } else if (elapsed < 4000) {
+            rig.armR.rotation.x = -2.25;
+            rig.armL.rotation.x = -2.2;
+            rig.armR.rotation.z = -0.32;
+            rig.armL.rotation.z = 0.32;
+            if (rig.fishingRodGroup) {
+                rig.fishingRodGroup.position.set(0, 28, 7);
+                rig.fishingRodGroup.rotation.set(-0.35, 0, -0.18);
+            }
+        } else {
+            const t = ease((elapsed - 4000) / 350);
+            rig.armR.rotation.x = -2.25 + 2.0 * t;
+            rig.armL.rotation.x = -2.2 + 1.9 * t;
+            rig.armR.rotation.z = -0.32 * (1 - t);
+            rig.armL.rotation.z = 0.32 * (1 - t);
+            if (rig.fishingRodGroup) {
+                rig.fishingRodGroup.position.set(0, 27 - 12 * t, 7 + 8 * t);
+                rig.fishingRodGroup.rotation.set(-0.35 + 2.4 * t, 0, -0.18);
+            }
+        }
+        if (Number.isFinite(visual.facing)) rig.root.rotation.y = visual.facing;
+        rig.root.rotation.x = 0;
+    }
+
+    createFishingRodLamCImpact() {
+        if (!this.scene) return;
+        const playerRoot = this.pRig && this.pRig.root ? this.pRig.root : null;
+        const impactX = playerRoot ? playerRoot.position.x : this.p.x;
+        const impactZ = playerRoot ? playerRoot.position.z : this.p.y;
+        const groundY = (playerRoot ? playerRoot.position.y : (Number(this.p.buildingHeight) || 0)) + 0.7;
+        const facing = Number(this.p.facing) || 0;
+        const crack = new THREE.Group();
+        const darkMat = new THREE.LineBasicMaterial({ color:0x17120f, transparent:true, opacity:1, depthWrite:false });
+        const edgeMat = new THREE.LineBasicMaterial({ color:0x51443a, transparent:true, opacity:0.9, depthWrite:false });
+        const glowMat = new THREE.LineBasicMaterial({ color:0xc18aff, transparent:true, opacity:0.78, depthWrite:false });
+
+        // Vệt đen dài và rộng dần theo hướng cú đập, kèm các nhánh nứt đất.
+        const sections = [[0,3,0],[7,8,75],[-8,11,155],[10,13,245],[-9,11,335],[6,7,425],[0,2,560]];
+        const vertices = [], indices = [];
+        sections.forEach(([cx, half, z]) => vertices.push(cx-half,1.3,z, cx+half,1.3,z));
+        for (let i=0;i<sections.length-1;i++) {
+            const a=i*2, b=a+1, c=a+2, d=a+3;
+            indices.push(a,b,c,b,d,c);
+        }
+        const trailGeometry = new THREE.BufferGeometry();
+        trailGeometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices,3));
+        trailGeometry.setIndex(indices);
+        trailGeometry.computeVertexNormals();
+        const trailMat = new THREE.MeshBasicMaterial({ color:0x080706, transparent:true, opacity:0.88, depthWrite:false, side:THREE.DoubleSide });
+        crack.add(new THREE.Mesh(trailGeometry, trailMat));
+        crack.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([
+            new THREE.Vector3(0,1.5,0), new THREE.Vector3(10,1.5,72), new THREE.Vector3(-12,1.5,155),
+            new THREE.Vector3(14,1.5,245), new THREE.Vector3(-10,1.5,340), new THREE.Vector3(8,1.5,440), new THREE.Vector3(0,1.5,560)
+        ]), darkMat));
+        const branches = [
+            [[0,1,95],[-38,1,120],[-72,1,165]], [[0,1,205],[45,1,235],[82,1,280]],
+            [[0,1,330],[-48,1,365],[-88,1,410]], [[0,1,455],[38,1,485],[65,1,525]]
+        ];
+        branches.forEach(points => crack.add(new THREE.Line(
+            new THREE.BufferGeometry().setFromPoints(points.map(([x,y,z]) => new THREE.Vector3(x,y,z))), edgeMat
+        )));
+        crack.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([
+            new THREE.Vector3(-5,1.4,0), new THREE.Vector3(0,1.4,560)
+        ]), glowMat));
+        crack.position.set(impactX, groundY, impactZ);
+        crack.rotation.y = facing;
+        this.scene.add(crack);
+        this.fishingRodGroundFx.push({ group:crack, startedAt:Date.now(), duration:5200, materials:[darkMat,edgeMat,glowMat,trailMat] });
+
+        const ringMat = new THREE.MeshBasicMaterial({ color:0xb77aff, transparent:true, opacity:0.72, depthWrite:false, side:THREE.DoubleSide });
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(105,3.2,8,80), ringMat);
+        ring.rotation.x = -Math.PI/2;
+        ring.position.set(impactX,groundY+2,impactZ);
+        this.scene.add(ring);
+        this.fishingRodGroundFx.push({ group:ring, startedAt:Date.now(), duration:1300, materials:[ringMat] });
+    }
+
+    updateFishingRodLamC(now = Date.now()) {
+        const state = this.fishingRodLamCState;
+        if (!state) return;
+        if (this.p.isDead || !this.p.fishingRodEquipped || this.p.specialCharacter !== 'lam') {
+            this.fishingRodLamCState = null;
+            this.p.fishingRodLamCStartedAt = 0;
+            this.p.fishingRodLamCFacingFrom = null;
+            this.p.fishingRodLamCFacingTo = null;
+            this.p.fishingRodLamCFacingAfter = null;
+            this.p.isSlamming = false;
+            this.syncMove(true);
+            return;
+        }
+        const elapsed = now - state.startedAt;
+        const visual = this.getFishingRodLamCVisualState(
+            this.p.fishingRodLamCStartedAt,
+            this.p.fishingRodLamCFacingFrom,
+            this.p.fishingRodLamCFacingTo,
+            now,
+            this.p.fishingRodLamCFacingAfter
+        );
+        if (Number.isFinite(visual.facing)) this.p.facing = visual.facing;
+        this.p.isSlamming = elapsed >= 3950 && elapsed < 4450;
+
+        if (!state.impactDone && now >= state.impactAt) {
+            state.impactDone = true;
+            this.p.isSlamming = true;
+            this.applyShake(28);
+            this.createFishingRodLamCImpact();
+            this.createParticles(this.p.x, this.p.y, '#b66cff', this.performanceMode ? 24 : 46, 18);
+            this.createParticles(this.p.x, this.p.y, '#ffe08a', this.performanceMode ? 12 : 24, 12);
+            // Đòn cuối gây đúng 1.500 sát thương lên cá đang mắc câu.
+            if (this.fishingState && this.fishingState.phase === 'catch') {
+                this.damageFishingTarget(1500);
+            }
+            // Chiêu C của Lâm chỉ tác động lên cá đang mắc câu; không gây sát thương
+            // lên quái hoặc boss xung quanh khi cú đập chạm đất.
+            this.createParticles(this.p.x, this.p.y, '#fff0b5', this.performanceMode ? 12 : 26, 15);
+        }
+        if (now >= state.endsAt) {
+            // Chốt hướng nhìn về phía cá sau khi hoạt ảnh giáng xuống hoàn tất.
+            if (Number.isFinite(state.fishFacing)) this.p.facing = state.fishFacing;
+            this.p.fishingRodLamCStartedAt = 0;
+            this.p.fishingRodLamCFacingFrom = null;
+            this.p.fishingRodLamCFacingTo = null;
+            this.p.fishingRodLamCFacingAfter = null;
+            this.p.isSlamming = false;
+            this.fishingRodLamCState = null;
+            this.syncMove(true);
+        } else if (now - (state.lastSyncAt || 0) > 180) {
+            state.lastSyncAt = now;
+            this.syncMove(true);
+        }
+    }
+
     // Chiêu C đặc biệt chỉ dành cho Chuột Béo khi đã trang bị cần câu và cá đã cắn câu.
     performFishingRodChuotC() {
         if (!this.p.fishingRodEquipped || this.p.specialCharacter !== 'chuot' || this.p.isDead) return false;
@@ -11473,7 +12041,7 @@ class Game {
             this.showMsg('🐭 Chiêu C đặc biệt chỉ dùng được khi cá đã cắn câu!');
             return false;
         }
-        if (this.fishingRodChuotCState || this.fishingRodTinCState || this.fishingRodXState ||
+        if (this.fishingRodChuotCState || this.fishingRodTinCState || this.fishingRodLamCState || this.fishingRodXState ||
             (this.p.cds.fishingRodChuotC || 0) > 0) return false;
         const now = Date.now();
         const fishX = Number(this.fishingState.fishX ?? this.fishingState.targetX ?? (this.p.x + Math.sin(this.p.facing)*100));
@@ -11578,7 +12146,7 @@ class Game {
 
     // Chiêu X cần câu: bay lên, hai tay giữ cần ổn định và chỉ cần câu xoay cực nhanh trong 3 giây.
     performFishingRodX() {
-        if (!this.p.fishingRodEquipped || this.p.isDead || this.fishingRodXState || this.fishingRodTinCState) return false;
+        if (!this.p.fishingRodEquipped || this.p.isDead || this.fishingRodXState || this.fishingRodTinCState || this.fishingRodLamCState) return false;
         if (!this.fishingState || this.fishingState.phase !== 'catch') {
             this.showMsg('🎣 Chỉ dùng X khi cá đã cắn câu!');
             return false;
@@ -12441,8 +13009,9 @@ class Game {
             if(this.p.cds.fireFruitC > 0) this.p.cds.fireFruitC -= 16.6;
             if(this.p.cds.fishingRodZ > 0) this.p.cds.fishingRodZ -= 16.6;
             if(this.p.cds.fishingRodX > 0) this.p.cds.fishingRodX -= 16.6;
-            if(this.p.cds.fishingRodTinC > 0) this.p.cds.fishingRodTinC -= 16.6;
-            if(this.p.cds.fishingRodChuotC > 0) this.p.cds.fishingRodChuotC -= 16.6;
+            if(this.p.cds.fishingRodTinC > 0) this.p.cds.fishingRodTinC = Math.max(0, this.p.cds.fishingRodTinC - 16.6);
+            if(this.p.cds.fishingRodChuotC > 0) this.p.cds.fishingRodChuotC = Math.max(0, this.p.cds.fishingRodChuotC - 16.6);
+            if(this.p.cds.fishingRodLamC > 0) this.p.cds.fishingRodLamC = Math.max(0, this.p.cds.fishingRodLamC - 16.6);
 
             let zDisplayCD = 0; let zMaxCD = 3000;
             if (this.p.fishingRodEquipped) { zDisplayCD = Math.max(zDisplayCD, this.p.cds.fishingRodZ || 0); zMaxCD = 5000; }
@@ -12471,10 +13040,12 @@ class Game {
 
             const tinFishingC = this.p.fishingRodEquipped && this.p.specialCharacter === 'tin12345khang';
             const chuotFishingC = this.p.fishingRodEquipped && this.p.specialCharacter === 'chuot';
+            const lamFishingC = this.p.fishingRodEquipped && this.p.specialCharacter === 'lam';
             const cCooldown = tinFishingC ? (this.p.cds.fishingRodTinC || 0) :
                 (chuotFishingC ? (this.p.cds.fishingRodChuotC || 0) :
-                (this.p.equipFireFruit ? (this.p.cds.fireFruitC || 0) : (this.p.cds.mythicC || 0)));
-            const cCooldownMax = tinFishingC ? 15000 : (chuotFishingC ? 18000 : (this.p.equipFireFruit ? 15000 : 12000));
+                (lamFishingC ? (this.p.cds.fishingRodLamC || 0) :
+                (this.p.equipFireFruit ? (this.p.cds.fireFruitC || 0) : (this.p.cds.mythicC || 0))));
+            const cCooldownMax = tinFishingC ? 15000 : (chuotFishingC ? 18000 : (lamFishingC ? 17000 : (this.p.equipFireFruit ? 15000 : 12000)));
             document.getElementById('c-cd-overlay').style.height = (Math.max(0, cCooldown) / cCooldownMax * 100) + "%";
         }
 
@@ -17808,6 +18379,15 @@ let leafColor = '#2ecc71';
         if (rig.armL) rig.armL.rotation.z = 0;
         if (rig.armR) rig.armR.rotation.z = 0;
 
+        this.updateFishingRodLamCVisuals(rig, data, Date.now());
+        const lamCVisual = this.getFishingRodLamCVisualState(
+            data.fishingRodLamCStartedAt, data.fishingRodLamCFacingFrom, data.fishingRodLamCFacingTo, Date.now(), data.fishingRodLamCFacingAfter
+        );
+        if (data.fishingRodEquipped && data.specialCharacter === 'lam' && lamCVisual.active) {
+            // updateFishingRodLamCVisuals điều khiển hai tay, cần câu, vòng Bát Quái và sáu bóng.
+            if (rig.root && Number.isFinite(lamCVisual.facing)) rig.root.rotation.y = lamCVisual.facing;
+        }
+
         const chuotCVisual = this.getFishingRodChuotCVisualState(
             data.fishingRodChuotCStartedAt, Date.now(),
             data.fishingRodChuotCFacingFrom, data.fishingRodChuotCFacingTo
@@ -17896,7 +18476,9 @@ let leafColor = '#2ecc71';
                 ? chuotCRigVisual.roll : 0;
         }
 
-        if (data.fishingRodEquipped && data.fishingRodTinCStartedAt && Date.now() - data.fishingRodTinCStartedAt < 5000) {
+        if (data.fishingRodEquipped && data.specialCharacter === 'lam' && lamCVisual.active) {
+            // Giữ nguyên tư thế đặc biệt do updateFishingRodLamCVisuals vừa thiết lập.
+        } else if (data.fishingRodEquipped && data.fishingRodTinCStartedAt && Date.now() - data.fishingRodTinCStartedAt < 5000) {
             // Chiêu C: hai tay giữ chắc đúng một điểm nắm; chỉ cây cần xoay nhanh quanh tay cầm như video.
             // Không lắc cổ tay, không quay hai cánh tay theo vòng tròn và không xoay root của nhân vật.
             rig.armL.rotation.x = -1.18;
@@ -18084,6 +18666,7 @@ let leafColor = '#2ecc71';
         this.updateFishingRodX(drawNow);
         this.updateFishingRodTinC(drawNow, false);
         this.updateFishingRodChuotC(drawNow);
+        this.updateFishingRodLamC(drawNow);
         const tinWorldFrozen = this.isTinTimeStopped();
         const playerCanMoveDuringFreeze = tinWorldFrozen && String(this.timeStopSource || '').includes('player');
         // Chuyển góc nhìn có ngưỡng trễ để tránh nhấp nháy ở ranh giới zoom.
@@ -18186,6 +18769,9 @@ let leafColor = '#2ecc71';
                 fishingRodXStartedAt: this.p.fishingRodXStartedAt || 0,
                 fishingRodTinCStartedAt: this.p.fishingRodTinCStartedAt || 0,
                 fishingRodChuotCStartedAt: this.p.fishingRodChuotCStartedAt || 0,
+                fishingRodLamCStartedAt: this.p.fishingRodLamCStartedAt || 0,
+                fishingRodLamCFacingFrom: this.p.fishingRodLamCFacingFrom,
+                fishingRodLamCFacingTo: this.p.fishingRodLamCFacingTo,
                 fishingRodChuotCFacingFrom: this.p.fishingRodChuotCFacingFrom,
                 fishingRodChuotCFacingTo: this.p.fishingRodChuotCFacingTo,
                 specialCharacter: this.p.specialCharacter || 'default',
@@ -19101,6 +19687,19 @@ Game.prototype.initLanguageSystem = function() {
         "Đã ngắt kết nối.": "Disconnected."
     });
 
+    Object.assign(this._goLanguageMap, {
+        "THIẾT LẬP TRƯỚC KHI VÀO GAME": "PRE-GAME SETUP",
+        "Chọn ngôn ngữ và chế độ hiệu năng trước khi chuyển sang màn hình chọn nhân vật.": "Choose your language and performance mode before moving to character selection.",
+        "🌐 NGÔN NGỮ": "🌐 LANGUAGE",
+        "🚀 HIỆU NĂNG": "🚀 PERFORMANCE",
+        "🚀 BẬT TỐI ƯU": "🚀 OPTIMIZATION ON",
+        "🎨 TẮT TỐI ƯU": "🎨 OPTIMIZATION OFF",
+        "BẬT: giảm tải, phù hợp điện thoại và máy yếu. TẮT: giữ đồ họa gốc, phù hợp thiết bị mạnh.": "ON: reduces load for phones and lower-end devices. OFF: keeps original graphics for more powerful devices.",
+        "TIẾP TỤC →": "CONTINUE →",
+        "🇻🇳 TIẾNG VIỆT": "🇻🇳 VIETNAMESE",
+        "🇬🇧 ENGLISH": "🇬🇧 ENGLISH"
+    });
+
     const processText = (node) => {
         if (!node || node.nodeType !== Node.TEXT_NODE || !node.parentElement) return;
         if (node.parentElement.closest('#character-select-panel,script,style,textarea')) return;
@@ -19193,7 +19792,8 @@ Game.prototype.setLanguage = function(language) {
         this.renderInv();
     }
     if (this._goLanguageProcessElement) this._goLanguageProcessElement(document.body);
-    this.showMsg(next === 'en' ? 'Language changed to English.' : 'Đã chuyển ngôn ngữ sang tiếng Việt.');
+    if (this.isRunning) this.showMsg(next === 'en' ? 'Language changed to English.' : 'Đã chuyển ngôn ngữ sang tiếng Việt.');
+    this.updateStartSetupUI();
 };
 
 const G = new Game();
