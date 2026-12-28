@@ -3869,20 +3869,14 @@ class Game {
     }
 
     createParticles(x, y, color, count = 8, speed = 5) {
-        let geo, mat;
-        if (this.performanceMode) {
-            if (!this.performanceParticleGeometry) this.performanceParticleGeometry = new THREE.BoxGeometry(5, 5, 5);
-            geo = this.performanceParticleGeometry;
-            const materialKey = String(color);
-            mat = this.performanceParticleMaterials.get(materialKey);
-            if (!mat) {
-                mat = new THREE.MeshBasicMaterial({ color: color });
-                this.performanceParticleMaterials.set(materialKey, mat);
-            }
-        } else {
-             
-            geo = new THREE.BoxGeometry(5, 5, 5);
+        // Dùng chung một geometry và một material cho mỗi màu
+        if (!this.performanceParticleGeometry) this.performanceParticleGeometry = new THREE.BoxGeometry(5, 5, 5);
+        const geo = this.performanceParticleGeometry;
+        const materialKey = String(color);
+        let mat = this.performanceParticleMaterials.get(materialKey);
+        if (!mat) {
             mat = new THREE.MeshBasicMaterial({ color: color });
+            this.performanceParticleMaterials.set(materialKey, mat);
         }
         for (let i = 0; i < count; i++) {
             const mesh = new THREE.Mesh(geo, mat);
@@ -15526,10 +15520,10 @@ let leafColor = '#2ecc71';
             }
             this.movePlayerWithCityCollision(dx * (distance / 5), dz * (distance / 5));
             dashStep++;
-            if (dashStep < 5) requestAnimationFrame(animateDash);
+            if (dashStep < 5) setTimeout(animateDash, 1000 / 60);
             else this.createParticles(this.p.x, this.p.y, '#b8fff0', 24, 10);
         };
-        requestAnimationFrame(animateDash);
+        setTimeout(animateDash, 1000 / 60);
     }
 
     updateDashButton() {
@@ -21060,7 +21054,22 @@ let leafColor = '#2ecc71';
     }
 
     drawMap() { this.mctx.fillStyle="#0c2461"; this.mctx.fillRect(0,0,100,100); DB.ISLANDS.forEach(is => { this.mctx.fillStyle=is.mc; this.mctx.fillRect(50+(is.x-this.p.x)*0.005, 50+(is.y-this.p.y)*0.005, is.w*0.005, is.h*0.005); }); this.mctx.fillStyle=CITY_ISLAND.mc; this.mctx.fillRect(50+(CITY_ISLAND.x-this.p.x)*0.005, 50+(CITY_ISLAND.y-this.p.y)*0.005, CITY_ISLAND.w*0.005, CITY_ISLAND.h*0.005); this.mctx.fillStyle=RAT_TERRITORY.mc; this.mctx.fillRect(50+(RAT_TERRITORY.x-this.p.x)*0.005, 50+(RAT_TERRITORY.y-this.p.y)*0.005, RAT_TERRITORY.w*0.005, RAT_TERRITORY.h*0.005); this.mctx.beginPath(); this.mctx.arc(50, 50, 4, 0, Math.PI * 2); this.mctx.fillStyle = "#f1c40f"; this.mctx.fill(); }
-    loop() { if(this.isRunning) { if (this.introCinematic) this.updateIntroCinematic(); else this.update(); this.draw(); requestAnimationFrame(()=>this.loop()); } }
+    // Logic chạy cố định 60 bước/giây trên mọi màn hình
+    loop(now = performance.now()) {
+        if (!this.isRunning) { this.lastLoopTime = null; return; }
+        const STEP = 1000 / 60;
+        const elapsed = this.lastLoopTime == null ? STEP : Math.max(0, now - this.lastLoopTime);
+        this.lastLoopTime = now;
+        this.loopDebt = Math.min((this.loopDebt || 0) + elapsed, STEP * 5);   // chặn bù dồn sau khi treo tab
+        let steps = 0;
+        while (this.loopDebt >= STEP - 1 && this.isRunning) {                 // trừ 1ms để màn 60Hz không bị hụt nhịp
+            if (this.introCinematic) this.updateIntroCinematic(); else this.update();
+            this.loopDebt -= STEP;
+            steps++;
+        }
+        if (steps) this.draw();                                               // màn 120Hz cũng chỉ vẽ 60 lần/giây
+        requestAnimationFrame(t => this.loop(t));
+    }
 }
 
  
@@ -27786,6 +27795,36 @@ Game.prototype.updateFishingRodLongC = function(now=Date.now()) {
   const G = new Game();
 window.G = G;
 G.initLanguageSystem();
+</script>
+<script>
+/* ===== MỤC 7: giải phóng geometry / material / texture của vật thể đã gỡ ===== */
+(function installMemorySweep(){
+  const pending = new Set();
+  const originalRemove = THREE.Object3D.prototype.remove;
+  THREE.Object3D.prototype.remove = function(...objects){
+    objects.forEach(o => { if (o && o.parent === this) pending.add(o); });
+    return originalRemove.apply(this, objects);
+  };
+
+  const collect = (root, out) => root.traverse(o => {
+    if (o.geometry) out.add(o.geometry);
+    [].concat(o.material || []).forEach(m => {
+      out.add(m);
+      Object.values(m).forEach(v => { if (v && v.isTexture) out.add(v); });
+    });
+  });
+
+  function sweep(){
+    if (!pending.size || !G.scene) return;
+    const dead = new Set(), live = new Set();
+    pending.forEach(o => { if (!o.parent) collect(o, dead); });  // đã gắn lại thì bỏ qua
+    pending.clear();
+    collect(G.scene, live);                                      // đang dùng thì giữ lại
+    dead.forEach(r => { if (!live.has(r)) r.dispose(); });
+    // Vật bị ẩn tạm rồi gắn lại vẫn hiển thị: three.js tự nạp lại lên GPU.
+  }
+  setInterval(sweep, 3000);
+})();
 </script>
 </body>
 </html>
