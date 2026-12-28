@@ -5148,17 +5148,33 @@ class Game {
             e.preventDefault();
             e.stopImmediatePropagation();
         }, true);
+        const isTextEntryTarget = target => {
+            if (!target) return false;
+            const tag = String(target.tagName || '').toUpperCase();
+            return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable === true;
+        };
+        window.addEventListener('focusin', e => {
+            if (!isTextEntryTarget(e.target)) return;
+            // Clear movement keys when the player enters a text field, so a held key cannot keep moving the character.
+            if (this.keys) this.keys = {};
+        }, true);
         window.addEventListener('keydown', e => { 
             if (this.introCinematic) { this.keys = {}; return; }
-            let key = e.key.toLowerCase(); this.keys[key] = true; 
-            const typing = e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable);
-            if ((key === ' ' || key === 'e') && !typing && this.isPlayerAtSea()) e.preventDefault();
-            if (key === 'shift' && !e.repeat && !typing) { e.preventDefault(); this.toggleShiftLock(); return; }
-            if (key === 'q' && !e.repeat && !typing) { e.preventDefault(); this.dash(); }
+            // While typing a code or editing text, do not pass any key through to gameplay controls.
+            // The input's own Enter handler still receives Enter and can submit the code.
+            if (isTextEntryTarget(e.target)) {
+                const typingKey = String(e.key || '').toLowerCase();
+                if (this.keys && typingKey) this.keys[typingKey] = false;
+                return;
+            }
+            let key = String(e.key || '').toLowerCase(); this.keys[key] = true; 
+            if ((key === ' ' || key === 'e') && this.isPlayerAtSea()) e.preventDefault();
+            if (key === 'shift' && !e.repeat) { e.preventDefault(); this.toggleShiftLock(); return; }
+            if (key === 'q' && !e.repeat) { e.preventDefault(); this.dash(); }
             if(key==='z') this.handleSkillZ(); 
             if(key==='x') this.handleSkillX(); 
             if(key==='c') this.handleSkillC();
-            if(key==='f' && !e.repeat && !typing) this.toggleFireFruitFlight();
+            if(key==='f' && !e.repeat) this.toggleFireFruitFlight();
             if(e.key === '1') this.toggleHotbarSlot('melee'); 
             if(e.key === '2' && (this.p.selectedSword || this.p.fishingRodEquipped || this.getItemCount('Cần Câu Cơ Bản') > 0)) this.toggleHotbarSlot('sword');
             if(e.key === '3' && this.p.equippedFruit) this.toggleHotbarSlot('fruit');
