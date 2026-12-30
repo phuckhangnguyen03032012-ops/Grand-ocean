@@ -1256,7 +1256,7 @@
             <div id="skill-c-btn" class="skill-btn" onclick="G.handleSkillC()">C<div id="c-cd-overlay" class="cd-overlay"></div></div>
             <div class="btn-action" id="btn-dash" onclick="G.dash()">DASH</div>
             <div id="skill-x-btn" class="skill-btn" onclick="G.handleSkillX()">X<div id="x-cd-overlay" class="cd-overlay"></div></div>
-            <div id="skill-z-btn" class="skill-btn" onclick="G.handleSkillZ()">Z<div id="z-cd-overlay" class="cd-overlay"></div></div>
+            <div id="skill-z-btn" class="skill-btn" >Z<div id="z-cd-overlay" class="cd-overlay"></div></div>
             <div id="skill-f-btn" class="skill-btn" onclick="G.toggleFireFruitFlight()">F</div>
             <div class="btn-action btn-atk" id="btn-attack" onclick="G.handleAttack()">ATK</div>
         </div>
@@ -1451,6 +1451,378 @@ PORTAL_SPRITE_SHEET_IMAGE.onerror = function(error) {
     console.warn('[Portal 3D] Không tải được sprite sheet cổng dịch chuyển.', error);
 };
 PORTAL_SPRITE_SHEET_IMAGE.src = PORTAL_SPRITE_SHEET_URL;
+
+/* ===== MỤC 7: giải phóng geometry / material / texture của vật thể đã gỡ ===== */
+(function installMemorySweep(){
+  const pending = new Set();
+  const originalRemove = THREE.Object3D.prototype.remove;
+  THREE.Object3D.prototype.remove = function(...objects){
+    objects.forEach(o => { if (o && o.parent === this) pending.add(o); });
+    return originalRemove.apply(this, objects);
+  };
+
+  const collect = (root, out) => root.traverse(o => {
+    if (o.geometry) out.add(o.geometry);
+    [].concat(o.material || []).forEach(m => {
+      out.add(m);
+      Object.values(m).forEach(v => { if (v && v.isTexture) out.add(v); });
+    });
+  });
+
+  function sweep(){
+    if (!pending.size || !G.scene) return;
+    const dead = new Set(), live = new Set();
+    pending.forEach(o => { if (!o.parent) collect(o, dead); });  // đã gắn lại thì bỏ qua
+    pending.clear();
+    collect(G.scene, live);                                      // đang dùng thì giữ lại
+    dead.forEach(r => { if (!live.has(r)) r.dispose(); });
+    // Vật bị ẩn tạm rồi gắn lại vẫn hiển thị: three.js tự nạp lại lên GPU.
+  }
+  setInterval(sweep, 3000);
+})();
+
+/* Hoạt ảnh nâng cấp Mini 2 & 3: áp tư thế ngay trước khi vẽ, vẽ xong trả lại nên không ảnh hưởng gameplay. */
+const renderMiniGames = (function(){
+  const V=(x,y,z)=>new THREE.Vector3(x,y,z), cl=t=>Math.max(0,Math.min(1,t)), sm=t=>{t=cl(t);return t*t*(3-2*t);}, mix=(a,b,t)=>a+(b-a)*sm(t);
+  let undo=[];
+  function keep(o){ if(!o)return o; const p=o.position.clone(),r=o.rotation.clone(),s=o.scale.clone(),v=o.visible;
+    undo.push(()=>{o.position.copy(p);o.rotation.copy(r);o.scale.copy(s);o.visible=v;}); return o; }
+  function pivot(o,pv,rx,rz){ if(!o)return; keep(o); const e=new THREE.Euler(rx,0,rz||0,o.rotation.order);
+    o.position.sub(pv).applyEuler(e).add(pv); o.rotation.copy(e); }
+  function arm(rig,right,rx,rz){ const a=right?rig.armR:rig.armL; if(!a)return; keep(a); const sx=right?14:-14;
+    a.rotation.set(rx,0,rz||0); a.position.copy(V(0,-12,0).applyEuler(a.rotation)).add(V(sx,35,0)); }
+  function legs(rig,l,r){ [[rig.legL,l],[rig.bootL,l],[rig.legR,r],[rig.bootR,r]].forEach(([o,a])=>{
+    const leg=o&&(o===rig.legL||o===rig.bootL?rig.legL:rig.legR); if(o&&leg)pivot(o,V(o.position.x,leg.position.y+7,0),a); }); }
+  function lean(rig,a){ const r=keep(rig.root); r.rotation.order='YXZ'; r.rotation.x=a; }
+  function wind(rig,power,now){ pivot(rig.coat,V(0,36,-4),power*(.55+Math.sin(now*.02)*.14)); pivot(rig.hairGroup,V(0,46,0),-power*(.3+Math.sin(now*.027)*.07)); }
+
+  /* Cần cong theo độ căng: bẻ đỉnh các khối trên thân cần về phía cá */
+  function bendRod(rig,target,power){
+    const g=rig&&rig.fishingRodGroup; if(!g||!g.visible||!target)return null;
+    if(!g.userData.bend){ g.userData.bend=g.children.filter(m=>m.isMesh).map(m=>{
+      let geo=m.geometry; const q=geo.parameters;
+      geo=geo.type.startsWith('Cylinder')?new THREE.CylinderGeometry(q.radiusTop,q.radiusBottom,q.height,q.radialSegments,16):geo.clone();
+      m.geometry=geo; m.updateMatrix(); return {m,base:geo.attributes.position.array.slice(),inv:new THREE.Matrix4().copy(m.matrix).invert()}; }); }
+    g.updateWorldMatrix(true,false); const d=g.worldToLocal(target.clone()); d.y=0; d.normalize().multiplyScalar(power);
+    g.userData.bend.forEach(({m,base,inv})=>{ const at=m.geometry.attributes.position,v=V(0,0,0);
+      for(let i=0;i<at.count;i++){ v.fromArray(base,i*3).applyMatrix4(m.matrix); const k=cl(v.y/74); v.addScaledVector(d,k*k).applyMatrix4(inv); at.setXYZ(i,v.x,v.y,v.z); }
+      at.needsUpdate=true; });
+    undo.push(()=>g.userData.bend.forEach(({m,base})=>{m.geometry.attributes.position.array.set(base);m.geometry.attributes.position.needsUpdate=true;}));
+    return g.localToWorld(V(-3.6,74.2,0).add(d));
+  }
+  function lineStart(line,p){ if(line&&p&&line.visible){const a=line.geometry.attributes.position;a.setXYZ(0,p.x,p.y,p.z);a.needsUpdate=true;} }
+
+  /* Bọt nước */
+  const drops=[]; let last=0;
+  function splash(G,p,n){ for(let i=0;i<n;i++){ const m=new THREE.Mesh(new THREE.SphereGeometry(2+Math.random()*3,6,5),new THREE.MeshBasicMaterial({color:i%3?0xbfefff:0xffffff,transparent:true}));
+    const a=Math.random()*6.283,s=40+Math.random()*90; m.position.set(p.x,6,p.z); G.scene.add(m);
+    drops.push({m,vx:Math.cos(a)*s,vz:Math.sin(a)*s,vy:110+Math.random()*170,life:.9}); } }
+  function stepDrops(dt){ for(let i=drops.length-1;i>=0;i--){ const d=drops[i]; d.life-=dt; d.vy-=420*dt; d.m.position.x+=d.vx*dt; d.m.position.y+=d.vy*dt; d.m.position.z+=d.vz*dt; d.m.material.opacity=cl(d.life*1.6);
+    if(d.life<=0){d.m.parent&&d.m.parent.remove(d.m);d.m.geometry.dispose();d.m.material.dispose();drops.splice(i,1);} } }
+
+  /* Bước ra cổng → đáp đất → tạo dáng */
+  function entrance(rig,t,facing,now,pose){
+    if(!rig||!rig.root||t<0||t>1700)return; const r=keep(rig.root),u=cl(t/650);
+    r.scale.setScalar(1.12*mix(.55,1,u/.3)); r.position.x-=Math.sin(facing)*55*(1-sm(u)); r.position.z-=Math.cos(facing)*55*(1-sm(u));
+    r.position.y=Math.sin(Math.PI*u)*38;
+    if(u<1){ const k=Math.sin(u*Math.PI*2)*.8; legs(rig,k,-k); arm(rig,false,-k*.7,-.2); arm(rig,true,k*.7,.2); wind(rig,.6,now); }
+    else if(t<950){ const q=Math.sin(cl((t-650)/300)*Math.PI); r.position.y=-7*q; lean(rig,.3*q); legs(rig,-.7*q,-.35*q); arm(rig,false,-.2,-.9*q); arm(rig,true,-.2,.9*q); }
+    else { const q=sm((t-950)/250)*(1-sm((t-1500)/200)); pose(q); }
+  }
+
+  let jumpWas=false;
+  function mini2(G,now){
+    const c=G.kidFishingChallenge; if(!c||!c.active){jumpWas=false;return;}
+    const fish=c.fishRig&&c.fishRig.root, tin=c.tinRig, lam=c.lamRig; if(!fish)return;
+    const film=c.phase==='cinematic', duel=c.phase==='duel'; if(!film&&!duel)return;
+    const e=film?now-c.filmStartedAt:now-c.duelStartedAt; keep(fish);
+    /* cá: uốn mình, nhảy khỏi nước */
+    const j=film?cl(e/5450):cl((e%3800)/1100), air=film?e<6400:(j<1);
+    if(duel&&air)fish.position.y+=Math.sin(j*Math.PI)*90;
+    fish.rotation.order='YXZ'; fish.rotation.x=air?-Math.cos(j*Math.PI)*.55:0;
+    fish.rotation.y+=Math.sin(now*.014)*.28; fish.rotation.z+=Math.sin(now*.009)*.3;
+    keep(c.fishRig.tailPivot); if(c.fishRig.tailPivot)c.fishRig.tailPivot.rotation.y=Math.sin(now*.014-1.7)*.9;
+    const up=fish.position.y>22; if(up!==jumpWas){splash(G,fish.position,26);jumpWas=up;}
+    fish.updateMatrixWorld(true); const mouth=fish.localToWorld(V(0,-.9,24.1));
+    if(film){
+      const f=c.portalFacing+Math.PI;
+      entrance(tin,e-2550,f,now,q=>{arm(tin,true,-2.9*q,.35*q);arm(tin,false,.1,-.7*q);lean(tin,-.1*q);});
+      entrance(lam,e-6100,f,now,q=>{arm(lam,true,-.5*q,1.5*q);arm(lam,false,-.5*q,-1.5*q);lean(lam,-.14*q);});
+      if(tin&&e>=4150&&e<5500){ /* lấy đà → vung → thu về */
+        let a,b; if(e<4650){const t=(e-4150)/500;a=mix(0,-3.0,t);b=mix(0,-.22,t);}
+        else if(e<4850){const t=(e-4650)/200;a=mix(-3.0,-.55,t);b=mix(-.22,.3,t);}
+        else {const t=(e-4850)/650;a=mix(-.55,0,t);b=mix(.3,0,t);}
+        arm(tin,true,a,.12); arm(tin,false,a*.35,-.25); lean(tin,b); legs(tin,-b,b*.6);
+        const g=keep(tin.fishingRodGroup); if(g){g.visible=true;g.rotation.set(b*3,0,-.18);} 
+        tin.root.updateMatrixWorld(true); lineStart(c.tinLine,bendRod(tin,mouth,e>4650&&e<5200?16:3));
+      }
+    } else if(e<c.duelDuration){ /* giằng co: ngả người, cần cong theo độ căng */
+      const skill=c.tinSkillStartedAt&&now<c.tinSkillEndAt;
+      [[G.pRig,c.playerLine,0],[skill?null:tin,c.tinLine,2.1]].forEach(([rig,line,ph])=>{
+        if(!rig||!rig.root)return; const k=cl(.65+Math.sin(now*.004+ph)*.3+Math.sin(now*.017+ph)*.08);
+        rig.root.updateMatrixWorld(true);
+        const tip=bendRod(rig,mouth,8+16*k); lineStart(line,tip);
+      });
+    }
+  }
+
+  let swinging=false, landedAt=0, fp=null;
+  function fpHand(G,d,now){
+    const on=d&&d.active&&d.phase==='web-climb'&&(d.swing||d.webLine)&&(G.camFirstPersonZoom||G.camDist<20);
+    if(!on){if(fp)fp.visible=false;return;}
+    if(!fp){ fp=new THREE.Group();
+      const part=(w,h,len,z,color,order)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,len),new THREE.MeshBasicMaterial({color,depthTest:false,depthWrite:false,transparent:true}));m.position.z=z;m.renderOrder=order;m.frustumCulled=false;fp.add(m);};
+      part(3.2,3.2,11,5.5,0x2f6fb5,9998); part(2.9,2.6,4,13,0xf0c29a,9999); part(1,1,1.6,15.4,0xf4fbff,10000); }
+    if(fp.parent!==G.scene)G.scene.add(fp);
+    const cam=G.camera; cam.updateMatrixWorld(true); const k=Math.max(1,cam.near/5);
+    const reach=d.swing?sm((now-d.swing.startedAt)/140):1;
+    fp.visible=true; fp.scale.setScalar(k); fp.position.copy(cam.localToWorld(V(9,-11+3*reach,-12-7*reach).multiplyScalar(k)));
+    let target=null;
+    if(d.swing)target=V(d.swing.to.x,d.swing.to.h,d.swing.to.z);
+    else if(d.webLine){const a=d.webLine.geometry.attributes.position;target=V(a.getX(1),a.getY(1),a.getZ(1));}
+    fp.lookAt(target); fp.updateMatrixWorld(true); lineStart(d.webLine,fp.localToWorld(V(0,0,16)));
+  }
+  function mini3(G,now){
+    const d=G.rescueDuoFight, rig=G.pRig;
+    fpHand(G,d,now);
+    if(d&&d.active){
+      const s=d.phase==='web-climb'&&d.swing;
+      if(s&&rig){ const t=cl((now-s.startedAt)/s.duration), air=1-sm((t-.8)/.2);
+        lean(rig,mix(.75,-.3,t)*air); arm(rig,true,-2.7,.15); arm(rig,false,.9*air,-.5);
+        legs(rig,(.9-1.3*t)*air-.7*(1-air),(.4-t)*air-.7*(1-air)); wind(rig,air,now);
+        rig.root.updateMatrixWorld(true); if(d.webLine&&rig.root.visible)lineStart(d.webLine,rig.armR.localToWorld(V(0,-12,0))); }
+      if(swinging&&!s)landedAt=now; swinging=!!s;
+      const q=(now-landedAt)/300;
+      if(rig&&!s&&q<1){const k=Math.sin(q*Math.PI); keep(rig.root).position.y-=7*k; lean(rig,.3*k); legs(rig,-.8*k,-.5*k); arm(rig,false,-.2,-.9*k); arm(rig,true,-.2,.9*k);}
+      const tin=d.finalTinRig;
+      if(tin&&tin.armL&&tin.armR){ const rise=d.finalStage==='tin-rise'?2.4:1;
+        arm(tin,false,tin.armL.rotation.x,tin.armL.rotation.z*rise); arm(tin,true,tin.armR.rotation.x,tin.armR.rotation.z*rise);
+        if(d.finalStage==='tin-rise'){wind(tin,.8,now);legs(tin,.2+Math.sin(now*.006)*.1,.45);} }
+    }
+    const f=G.kidIslandRescue;
+    if(f&&f.active&&f.phase==='flight'&&f.flightBoss&&f.flightBoss.rig&&f.destination){
+      const b=f.flightBoss.rig, r=keep(b.root), t=now-f.flightStartedAt, u=sm((t-1300)/600);
+      r.rotation.order='YXZ'; r.rotation.y=Math.atan2(f.destination.x-r.position.x,f.destination.z-r.position.z);
+      const close=sm((420-(f.destination.x-r.position.x)**2/1e3-(f.destination.z-r.position.z)**2/1e3)/420); /* gần đích thì dựng người đáp */
+      lean(b,1.2*u*(1-close)); arm(b,true,-3.0*u,.12); arm(b,false,mix(.7,-.3,u),-.35);
+      const k=Math.sin(now*.012)*.12; legs(b,.25+k-.9*close,.25-k-.5*close); wind(b,1,now);
+    }
+  }
+
+  return function renderMiniGames(G, draw){
+    const now=Date.now(),dt=Math.min(.05,(now-(last||now))/1000); last=now; stepDrops(dt);
+    try{mini2(G,now);mini3(G,now);}catch(err){console.warn('anim polish',err);}
+    try{draw();}finally{for(let i=undo.length-1;i>=0;i--)undo[i]();undo=[];}
+  };
+})();
+
+/* Chiêu Z cần câu (nhân vật mặc định): lướt lùi, kéo ảo ảnh dài rồi quay về. Chỉ đổi hình ảnh. */
+const renderRodCTrail = (function(){
+  let trail=null;
+  const clear=G=>{ if(!trail)return; trail.ghosts.forEach(g=>{G.scene.remove(g.root);g.mats.forEach(m=>m.dispose());}); trail=null; };
+  const sm=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
+  function make(G,started){
+    const src=G.pRig.root, rod=G.pRig.fishingRodGroup, bend=rod&&rod.userData.bend; if(bend)delete rod.userData.bend;
+    const ghosts=[];
+    for(let i=0;i<9;i++){ const root=src.clone(true),mats=[];
+      root.traverse(o=>{ if(o.isSprite){o.visible=false;return;} if(!o.material)return;
+        const copy=m=>{const n=m.clone();n.transparent=true;n.depthWrite=false;n.userData.base=.55*(1-i/10);mats.push(n);return n;};
+        o.material=Array.isArray(o.material)?o.material.map(copy):copy(o.material); });
+      G.scene.add(root); ghosts.push({root,mats}); }
+    if(bend)rod.userData.bend=bend;
+    trail={started,ghosts};
+  }
+  return function renderRodCTrail(G, draw){
+    const p=G.p, started=p&&p.rodCTrailStartedAt, t=started?Date.now()-started:-1;
+    const on=G.pRig&&p.specialCharacter==='default'&&p.fishingRodEquipped&&t>=0&&t<1650;
+    if(!on){ clear(G); return draw(); }
+    if(!trail||trail.started!==started){clear(G);make(G,started);}
+    const root=G.pRig.root, home=root.position.clone(), f=Number(p.rodCTrailFacing)||0;
+    const d=230*(t<400?sm(t/400):(t<1200?1:1-sm((t-1200)/450))), bx=-Math.sin(f), bz=-Math.cos(f);
+    root.position.x+=bx*d; root.position.z+=bz*d;
+    trail.ghosts.forEach((g,i)=>{ const k=d*(1-(i+1)/10); g.root.visible=d>8&&root.visible;
+      g.root.position.set(home.x+bx*k,home.y,home.z+bz*k); g.root.rotation.copy(root.rotation);
+      g.mats.forEach(m=>m.opacity=m.userData.base*(t<1200?1:1-sm((t-1200)/450))); });
+    try{draw();}finally{root.position.copy(home);}
+  };
+})();
+
+/* Chiêu C cần câu: bảng chiêu và dựng hình */
+const RodC = (function(){
+  const SKILLS={
+    default:{name:'Giật Cần Ngàn Cân',ticks:1,dmg:500,gap:0,delay:350,cd:10000,life:900},
+    huy:{name:'Thái Cực Ngũ Kiếm',ticks:1,dmg:1300,gap:0,delay:3300,cd:14000,life:4100},
+    kiet:{name:'Triệu Hồi Đàn Cá',ticks:20,dmg:55,gap:140,delay:400,cd:13000,life:3500},
+    gia_beo:{name:'Sóng Thần Ca Nô',ticks:1,dmg:1000,gap:0,delay:1300,cd:15000,life:2100},
+    kid_em_quan:{name:'Thủy Cần Trận',ticks:10,dmg:115,gap:200,delay:1700,cd:16000,life:4200}
+  };
+  const V=(x,y,z)=>new THREE.Vector3(x,y,z);
+  const mesh=(g,color,opts)=>new THREE.Mesh(g,new THREE.MeshBasicMaterial(Object.assign({color,transparent:true,opacity:.95},opts)));
+  /* mượn hàm dựng có sẵn của game để lấy mẫu cá Kiệt và thuyền */
+  function kietFish(game){ const keep=game.fishingFishRig; game.fishingFishRig=null;
+    game.createFishingFishVisual({fishKind:'kiet_lac',startFishX:game.p.x,startFishZ:game.p.y,swimDirX:0,swimDirZ:1});
+    const rig=game.fishingFishRig; game.fishingFishRig=keep; const f=rig.root; game.scene.remove(f); return f; }
+  function gameBoat(game){ const keep=game.playerBoatRig,type=game.playerBoatRigType; game.playerBoatRig=null;
+    game.updatePlayerBoatMesh(); const b=game.playerBoatRig; game.playerBoatRig=keep; game.playerBoatRigType=type; game.scene.remove(b); b.visible=true; return b; }
+  /* ===== Huy Huy: cắm cần → bay lên → thái cực + 5 kiếm vàng → hợp nhất → chém cá ===== */
+  const ramp=(t,a,b)=>{const v=Math.max(0,Math.min(1,(t-a)/(b-a)));return v*v*(3-2*v);};
+  function goldSword(){ const sword=new THREE.Group(),part=(geo,color,z)=>{const m=mesh(geo,color);m.position.z=z;sword.add(m);return m;};
+    part(new THREE.BoxGeometry(9,2.5,58),0xffd21f,38); part(new THREE.BoxGeometry(3,3,54),0xfff6b0,36);
+    const tip=part(new THREE.ConeGeometry(4.6,14,4),0xffd21f,74); tip.rotation.x=Math.PI/2;
+    part(new THREE.BoxGeometry(24,4,5),0xc98a00,8); part(new THREE.BoxGeometry(4,4,15),0x6b4a00,-2);
+    return sword; } /* mũi kiếm hướng +z, chuôi ở gốc */
+  let taijiTex=null;
+  /* vẽ vòng bát quái: thái cực trắng / xanh đêm, các vòng vàng, chữ bùa, tia sáng */
+  function drawTaiji(x){
+    const C=512, TAU=Math.PI*2, R=213;
+    const circle=(cx,cy,r,a=0,b=TAU)=>{x.beginPath();x.arc(cx,cy,r,a,b);};
+    const glow=(c,b)=>{x.shadowColor=c;x.shadowBlur=b;};
+    let g=x.createRadialGradient(C,C,R*.8,C,C,505);
+    g.addColorStop(0,'rgba(255,214,90,.75)');g.addColorStop(.45,'rgba(255,190,50,.22)');g.addColorStop(1,'rgba(255,190,50,0)');
+    x.fillStyle=g; circle(C,C,505); x.fill();
+    for(let i=0;i<24;i++){ const a=i*TAU/24, len=i%2?410:505, w=i%2?.018:.03;   /* tia sáng */
+      const lg=x.createRadialGradient(C,C,R,C,C,len); lg.addColorStop(0,'rgba(255,236,160,.8)'); lg.addColorStop(1,'rgba(255,220,120,0)');
+      x.fillStyle=lg; x.beginPath(); x.moveTo(C,C); x.arc(C,C,len,a-w,a+w); x.closePath(); x.fill(); }
+    glow('#ffc52e',16); x.strokeStyle='#ffe28a';
+    [[232,6],[262,3],[310,3],[358,6],[372,2]].forEach(([r,w])=>{x.lineWidth=w;circle(C,C,r);x.stroke();});
+    x.lineWidth=4; x.fillStyle='#fff0b8';
+    for(let i=0;i<8;i++){ const a=i*TAU/8; x.save(); x.translate(C,C); x.rotate(a);   /* mũi nhọn và vòng khuyên 8 hướng */
+      x.beginPath(); x.moveTo(234,-13); x.lineTo(292,0); x.lineTo(234,13); x.closePath(); x.stroke();
+      circle(310,0,11); x.stroke(); circle(392,0,13,-2.4,2.4); x.stroke(); x.restore(); }
+    for(let ring=0;ring<2;ring++){ const r=ring?334:286, n=ring?64:48;                 /* chữ bùa */
+      for(let i=0;i<n;i++){ if(i%(n/8)===0)continue; x.save(); x.translate(C,C); x.rotate(i*TAU/n); x.translate(0,-r);
+        x.lineWidth=3; x.beginPath(); for(let k=0;k<4;k++){ const v=(i*7+k*5+ring*3)%11; x.moveTo((v%3-1)*9,(k-1.5)*6); x.lineTo(((v+k)%3-1)*9,(k-1.5)*6+(v%2?6:0)); } x.stroke(); x.restore(); } }
+    /* thái cực */
+    glow('#fff3c4',34); x.fillStyle='#fff8e8'; circle(C,C,R); x.fill(); glow('transparent',0);
+    const dark=()=>{ x.beginPath(); x.arc(C,C,R,-Math.PI/2,Math.PI/2); x.arc(C,C+R/2,R/2,Math.PI/2,-Math.PI/2); x.arc(C,C-R/2,R/2,Math.PI/2,-Math.PI/2,true); x.closePath(); };
+    g=x.createLinearGradient(C-100,C-R,C+R,C+R); g.addColorStop(0,'#2b2357'); g.addColorStop(.6,'#0d1033'); g.addColorStop(1,'#241a4d');
+    x.fillStyle=g; dark(); x.fill();
+    x.save(); dark(); x.clip();                                                        /* sao và mây trong nửa tối */
+    x.strokeStyle='rgba(120,150,255,.35)'; x.lineWidth=14; for(let i=0;i<4;i++){ circle(C+20,C+40,70+i*38,-1+i*.3,1.5+i*.3); x.stroke(); }
+    for(let i=0;i<90;i++){ x.fillStyle=i%9?'rgba(255,255,255,.75)':'#ffe9a0'; circle(C-R+(i*97)%(2*R),C-R+(i*57)%(2*R),i%11?1.8:3.5); x.fill(); }
+    x.restore();
+    x.strokeStyle='rgba(230,200,140,.35)'; x.lineWidth=10; for(let i=0;i<3;i++){ circle(C-40,C-30,60+i*40,2.2,4.4+i*.2); x.stroke(); }  /* vân mây nửa sáng */
+    glow('#8a7cff',18); x.fillStyle='#141038'; circle(C,C-R/2,36); x.fill();
+    glow('#ffffff',22); x.fillStyle='#fffaf0'; circle(C,C+R/2,36); x.fill();
+    glow('#ffc52e',20); x.strokeStyle='#ffdf7a'; x.lineWidth=7; circle(C,C,R+3); x.stroke();
+    x.fillStyle='#fff3b0'; for(let i=0;i<70;i++){ const a=i*2.399, r=380+(i*37)%120; circle(C+Math.cos(a)*r,C+Math.sin(a)*r,i%7?2.5:5); x.fill(); }
+    glow('transparent',0);
+  }
+  /* bán kính vòng ngoài 84 đơn vị, bằng 1,5 lần vòng cũ (56) */
+  function taiji(){
+    if(!taijiTex){ const c=document.createElement('canvas'); c.width=c.height=1024; drawTaiji(c.getContext('2d')); taijiTex=new THREE.CanvasTexture(c); }
+    const size=84*1024/358;
+    return mesh(new THREE.PlaneGeometry(size,size),0xffffff,{map:taijiTex,opacity:1,side:THREE.DoubleSide,depthWrite:false});
+  }
+  function plantedRod(){ const rod=new THREE.Group(),part=(geo,color,y)=>{const m=mesh(geo,color,{opacity:1});m.position.y=y;rod.add(m);};
+    part(new THREE.CylinderGeometry(.9,2.4,66,8),0x8a5a2b,33); part(new THREE.CylinderGeometry(3,3,16,8),0x2d2d34,6);
+    const reel=mesh(new THREE.TorusGeometry(5,2,8,16),0xc9c9d1,{opacity:1}); reel.position.set(0,18,4); rod.add(reel); return rod; }
+
+  function buildHuy(g){ const ring=taiji(),rod=plantedRod(),big=goldSword(),swords=[0,1,2,3,4].map(goldSword);
+    g.add(ring,rod,big,...swords); g.userData={ring,rod,big,swords}; }
+  function animateHuy(s,t,fish,game){
+    const {ring,rod,big,swords}=s.group.userData, h=s.home, f=s.heading, fx=Math.sin(f), fz=Math.cos(f);
+    const lift=heroLift(s,t), chest=h.y+30+lift;
+    rod.position.set(h.x+fz*16+fx*14,h.y-4,h.z-fx*16+fz*14); rod.visible=t<3900; rod.rotation.z=.12*(1-ramp(t,0,300));
+    const cx=h.x-fx*34, cz=h.z-fz*34;
+    ring.visible=t>350&&t<3500; ring.position.set(cx,chest+8,cz); ring.rotation.set(0,f,0); ring.rotateZ(t*.004);
+    ring.scale.setScalar(Math.max(.01,ramp(t,350,700)*(1-ramp(t,3100,3500))));
+    const merge=ramp(t,2400,2850);
+    swords.forEach((sw,i)=>{ const a=Math.PI/2+i*Math.PI*2/5+(t-400)*.0042+merge*3, r=92*ramp(t,400,750)*(1-merge);
+      sw.visible=t>400&&t<2870; sw.position.set(cx-fx*6+fz*Math.cos(a)*r,chest+8+Math.sin(a)*r,cz-fz*6-fx*Math.cos(a)*r);
+      sw.rotation.order='YZX'; sw.rotation.set(-Math.PI/2,f,a-Math.PI/2); sw.scale.setScalar(.9); });
+    /* kiếm lớn: giơ cao rồi bổ xuống đúng chỗ con cá */
+    big.visible=t>=2800&&t<3650; if(big.visible){
+      const hand=V(h.x+fx*14,chest+6,h.z+fz*14), to=fish.clone().sub(hand), dist=Math.max(60,to.length()); to.normalize();
+      const swing=ramp(t,3120,3300), up=V(-fx*.35,1,-fz*.35).normalize(), dir=up.lerp(to,swing).normalize();
+      big.position.copy(hand); big.quaternion.setFromUnitVectors(V(0,0,1),dir);
+      const grow=ramp(t,2800,3050), len=(150+(dist-150)*swing)/81; big.scale.set(4.2*grow,3*grow,Math.max(.01,len*grow)); }
+    if(!s.boomed&&t>=3300){ s.boomed=true; game.createParticles(fish.x,fish.z,'#ffd21f',60,14); game.applyShake(26); }
+  }
+
+  /* ===== Kid Em Quân: nước biển tạo 10 cần câu xanh rồi lần lượt lao vào cá ===== */
+  function waterRod(){ const rod=new THREE.Group(),part=(geo,color,z,o)=>{const m=mesh(geo,color,{opacity:o});m.position.z=z;rod.add(m);return m;};
+    part(new THREE.CylinderGeometry(.8,2.6,64,8),0x2196ff,0,.85).rotation.x=Math.PI/2;
+    part(new THREE.CylinderGeometry(3.6,3.6,14,8),0x0b5ed7,-28,.95).rotation.x=Math.PI/2;
+    part(new THREE.SphereGeometry(4,8,6),0xbfeaff,34,.9);
+    part(new THREE.TorusGeometry(5.5,1.6,8,16),0x7fd0ff,-16,.9).rotation.y=Math.PI/2; return rod; }
+  function buildKid(g){ const rods=Array.from({length:10},waterRod); g.add(...rods); g.userData={rods}; }
+  function animateKid(s,t,fish,game){
+    const {rods}=s.group.userData, h=s.home, f=s.heading, fx=Math.sin(f), fz=Math.cos(f);
+    const chest=h.y+30+heroLift(s,t);
+    rods.forEach((rod,i)=>{
+      const a=Math.PI*(.06+.88*i/9), side=Math.cos(a)*105, high=Math.sin(a)*85, back=46+(i%2)*12;
+      const slot=V(h.x-fx*back+fz*side,chest-6+high,h.z-fz*back-fx*side);
+      const launch=1400+i*200, hit=launch+300, form=ramp(t,450+i*55,950+i*55);
+      rod.visible=form>0&&t<hit; if(!rod.visible){
+        if(t>=hit&&!rod.userData.splashed){rod.userData.splashed=true;game.createParticles(fish.x,fish.z,'#48c6ff',16,9);game.applyShake(6);}
+        return; }
+      if(t<launch){ const sea=V(slot.x,h.y-30,slot.z); rod.position.copy(sea.lerp(slot,form));
+        rod.position.y+=Math.sin(t*.008+i)*3; rod.lookAt(fish); rod.scale.set(form,form,.2+.8*form);
+        if(!rod.userData.drip){rod.userData.drip=true;game.createParticles(slot.x,slot.z,'#48c6ff',5,4);} }
+      else { const u=Math.pow((t-launch)/300,1.6); rod.position.copy(slot.lerp(fish,u)); rod.lookAt(fish); rod.scale.set(1,1,1.25); }
+    });
+  }
+
+  /* độ cao nhân vật lúc bay */
+  function heroLift(s,t){ return s.type==='huy' ? 105*(ramp(t,150,600)-ramp(t,3500,3950)) : 105*(ramp(t,0,500)-ramp(t,3550,4050)); }
+
+  /* tư thế nhân vật chỉ áp dụng lúc vẽ, vẽ xong trả lại như cũ */
+  function pose(game,draw){
+    const s=game.rodC, rig=game.pRig;
+    if(!s||!rig||!s.home) return draw();
+    const t=Date.now()-s.start, root=rig.root, rod=rig.fishingRodGroup;
+    const keep={y:root.position.y,ry:root.rotation.y,al:rig.armL&&rig.armL.rotation.x,ar:rig.armR&&rig.armR.rotation.x,rod:rod&&rod.visible};
+    root.position.y+=heroLift(s,t); root.rotation.y=s.heading;
+    const arms=(l,r)=>{ if(rig.armL)rig.armL.rotation.x=l; if(rig.armR)rig.armR.rotation.x=r; };
+    if(s.type==='huy'){
+      if(t<3900&&rod) rod.visible=false;                                /* cần đang cắm dưới đất */
+      if(t<350) arms(-.9,-.9);                                          /* cắm cần */
+      else if(t<2400) arms(-.25,-.25);
+      else if(t<3120){const u=ramp(t,2600,2950);arms(-2.9*u,-2.9*u);}   /* giơ kiếm */
+      else if(t<3650){const u=ramp(t,3120,3300),x=-2.9+1.9*u;arms(x,x);} /* đập xuống */
+    } else {
+      if(t>=1300&&t<3550) arms(rig.armL?rig.armL.rotation.x:0,-1.57);   /* chỉ cần về phía cá */
+    }
+    try{ draw(); } finally {
+      root.position.y=keep.y; root.rotation.y=keep.ry;
+      if(rig.armL)rig.armL.rotation.x=keep.al; if(rig.armR)rig.armR.rotation.x=keep.ar; if(rod)rod.visible=keep.rod;
+    }
+  }
+
+  function build(type,game){
+    const g=new THREE.Group();
+    if(type==='huy') buildHuy(g);
+    else if(type==='kid_em_quan') buildKid(g);
+    else if(type==='kiet'){ const portal=new THREE.Group();
+      portal.add(mesh(new THREE.TorusGeometry(46,6,10,36),0x35e0ff),mesh(new THREE.TorusGeometry(33,3,8,30),0xb36bff),mesh(new THREE.CircleGeometry(43,32),0x0a3a66,{opacity:.65,side:THREE.DoubleSide}));
+      g.add(portal); for(let i=0;i<4;i++){const f=kietFish(game);f.visible=false;g.add(f);} }
+    else if(type==='gia_beo'){ const boom=new THREE.Group();
+      for(let i=0;i<22;i++){const m=mesh(new THREE.SphereGeometry(i<3?30-i*7:5+i%4*2,10,8),[0xfff1a8,0xff9a2e,0xff4b1f][i%3]);boom.add(m);}
+      boom.visible=false; g.add(gameBoat(game),boom); }
+    return g;
+  }
+  function animate(s,t,fish,game){
+    const g=s.group,c=g.children; if(s.type==='huy')return animateHuy(s,t,fish,game);
+    if(s.type==='kid_em_quan')return animateKid(s,t,fish,game);
+    if(s.type==='default')g.position.copy(fish);
+    const p=game.p; let dx=fish.x-p.x,dz=fish.z-p.y; const len=Math.hypot(dx,dz)||1; dx/=len; dz/=len;
+    if(s.type==='kiet'){ const portal=c[0],from=V(p.x-dx*110,(p.buildingHeight||0)+55,p.y-dz*110),open=Math.min(1,t/350,Math.max(0,(s.k.life-t)/300));
+      portal.position.copy(from); portal.lookAt(fish); portal.scale.setScalar(Math.max(.01,open)); portal.children[0].rotation.z=t*.006; portal.children[1].rotation.z=-t*.009;
+      c.slice(1).forEach((f,i)=>{ const age=t-350-i*150,u=(age%600)/600; f.visible=age>=0&&t<s.k.life-300; if(!f.visible)return;
+        const side=(i-1.5)*34*Math.sin(u*Math.PI),at=v=>V(from.x+(fish.x-from.x)*v-dz*side,from.y+(fish.y-from.y)*v+Math.sin(v*Math.PI)*70,from.z+(fish.z-from.z)*v+dx*side);
+        f.position.copy(at(u)); f.lookAt(at(u+.04)); f.rotateZ(Math.sin(t*.02+i)*.25); f.scale.setScalar(.8*Math.min(1,u*5+.2)); }); }
+    else if(s.type==='gia_beo'){ const boat=c[0],boom=c[1],u=Math.min(1,t/1300),far=750*(1-u*u);
+      boat.visible=t<1300; boat.position.set(fish.x+dx*far,6+Math.sin(t*.02)*3,fish.z+dz*far); boat.rotation.set(-.08,Math.atan2(-dx,-dz),Math.sin(t*.014)*.06);
+      if(boat.visible&&t>(s.wake||0)){s.wake=t+80;game.createParticles(boat.position.x+dx*55,boat.position.z+dz*55,'#e8fbff',4,4);}
+      if(t>=1300){ const q=Math.min(1,(t-1300)/750); boom.visible=q<1; boom.position.set(fish.x,fish.y+15,fish.z);
+        boom.children.forEach((m,i)=>{const a=i*2.4,r=i<3?0:(40+i*5)*q*1.4; m.position.set(Math.cos(a)*r,i<3?0:Math.sin(q*Math.PI)*(30+i*4),Math.sin(a)*r); m.scale.setScalar(i<3?.3+q*3:1-q*.6); m.material.opacity=1-q;});
+        if(!s.boomed){s.boomed=true;game.createParticles(fish.x,fish.z,'#ff9a2e',40,11);game.applyShake(18);} } }
+  }
+  function stop(game){const s=game.rodC;if(!s)return;game.scene.remove(s.group);s.group.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material)o.material.dispose();});game.rodC=null;}
+
+  return {SKILLS,build,animate,stop,pose};
+})();
 
 class Portal {
     constructor(x, y, tx, ty, label, scene, duration = 10000, playerFacing = 0) {
@@ -4424,13 +4796,14 @@ class Game {
         this.updateRoomUI();
     }
 
-    checkPvPHit(range, rawDmg) {
+    checkPvPHit(range, rawDmg, filter = null) {
         if (!this.p.pvp || this.p.isDead) return;
         const now = Date.now();
         for (let id in this.others) {
             const o = this.others[id];
             if (!o || !o.pvp || o.isDead) continue;
             if (Math.hypot(this.p.x - o.x, this.p.y - o.y) > range) continue;
+            if (filter && !filter(o)) continue;
              
             if (now - (this.lastPvPHitAt[id] || 0) < 550) continue;
             const targetConn = this.peerConns[id];
@@ -5161,11 +5534,18 @@ class Game {
                 if (this.keys && typingKey) this.keys[typingKey] = false;
                 return;
             }
+            // Tab Code đang mở: mọi phím là để gõ code, không đổi vũ khí hay ra chiêu
+            if (this.p && this.p.showInv && this.p.invTab === 'Code') {
+                const box = document.getElementById('game-code-input');
+                if (box && e.key.length === 1 && !e.ctrlKey && !e.metaKey) box.focus();
+                this.keys = {};
+                return;
+            }
             let key = String(e.key || '').toLowerCase(); this.keys[key] = true; 
             if ((key === ' ' || key === 'e') && this.isPlayerAtSea()) e.preventDefault();
             if (key === 'shift' && !e.repeat) { e.preventDefault(); this.toggleShiftLock(); return; }
             if (key === 'q' && !e.repeat) { e.preventDefault(); this.dash(); }
-            if(key==='z') this.handleSkillZ(); 
+            if(key==='z') { if (this.usesCombatZ()) { if (!e.repeat) this.pressCombatZ(); } else this.handleSkillZ(); } 
             if(key==='x') this.handleSkillX(); 
             if(key==='c') this.handleSkillC();
             if(key==='f' && !e.repeat) this.toggleFireFruitFlight();
@@ -5175,6 +5555,7 @@ class Game {
             if(key === 'h' && this.p.hasHaki) this.toggleHaki();
         });
         window.addEventListener('keyup', e => this.keys[e.key.toLowerCase()] = false);
+        this.setupCombatZInput();
         this.setupSeaDepthControls();
         window.addEventListener('keydown', e => {
             if (e.key === 'Escape' && this.summonTargeting) { e.preventDefault(); this.cancelSummonAim(); }
@@ -5187,7 +5568,7 @@ class Game {
         this.setupMobileJoystick();
         this.applyMobileControlMode();
         const setupActionBtn = (id, fn) => { const el = document.getElementById(id); if(el) el.addEventListener('touchstart', (e) => { e.preventDefault(); if (this.introCinematic) return; fn(); }, { passive: false }); };
-        setupActionBtn('btn-attack', () => this.handleAttack()); setupActionBtn('skill-z-btn', () => this.handleSkillZ()); setupActionBtn('skill-x-btn', () => this.handleSkillX()); setupActionBtn('skill-c-btn', () => this.handleSkillC()); setupActionBtn('skill-f-btn', () => this.toggleFireFruitFlight()); setupActionBtn('btn-dash', () => this.dash()); setupActionBtn('btn-haki', () => this.toggleHaki());
+        setupActionBtn('btn-attack', () => this.handleAttack()); setupActionBtn('skill-x-btn', () => this.handleSkillX()); setupActionBtn('skill-c-btn', () => this.handleSkillC()); setupActionBtn('skill-f-btn', () => this.toggleFireFruitFlight()); setupActionBtn('btn-dash', () => this.dash()); setupActionBtn('btn-haki', () => this.toggleHaki());
 
         DB.ISLANDS.forEach(is => {
             this.buildIsland(is);
@@ -7528,7 +7909,10 @@ class Game {
     }
 
     renderInv() {
-        const list = document.getElementById('inv-list'); if (!list) return; list.innerHTML = '';
+        const list = document.getElementById('inv-list'); if (!list) return;
+        const oldCode = document.getElementById('game-code-input');
+        const codeDraft = oldCode ? { value: oldCode.value, focused: document.activeElement === oldCode } : null;
+        list.innerHTML = '';
         const settingsSlot = document.getElementById('inv-settings-connection-slot');
         if (settingsSlot) settingsSlot.style.display = this.p.invTab === 'Settings' ? 'block' : 'none';
 
@@ -7610,6 +7994,10 @@ class Game {
                     <div style="color:#aaa;font-size:10px;margin-top:5px;">Đã sử dụng ${redeemedCount}/15 mã</div>
                 </div>`;
             const codeInput = document.getElementById('game-code-input');
+            if(codeInput && codeDraft) {
+                codeInput.value = codeDraft.value;
+                if (codeDraft.focused) codeInput.focus();
+            }
             if(codeInput) codeInput.addEventListener('keydown', (event) => {
                 if(event.key === 'Enter') this.redeemCode();
             });
@@ -8246,7 +8634,7 @@ class Game {
 
         document.getElementById('skill-z-btn').style.display = (isAnyEquipped || fireFruitActive) ? 'flex' : 'none'; 
         document.getElementById('skill-x-btn').style.display = (this.p.fishingRodEquipped || this.p.equipFireAnt || this.p.equipMythic || this.p.equipElectric || this.p.equipFishman || this.p.equipSummonStaff || this.p.equipLamBeo || this.p.equipTin || fireFruitActive) ? 'flex' : 'none'; 
-        document.getElementById('skill-c-btn').style.display = (this.p.equipMythic || fireFruitActive || (this.p.fishingRodEquipped && ['tin12345khang','chuot','lam','long'].includes(this.p.specialCharacter))) ? 'flex' : 'none';
+        document.getElementById('skill-c-btn').style.display = ((this.kidFishingChallenge && this.kidFishingChallenge.active) || this.p.equipMythic || fireFruitActive || (this.p.fishingRodEquipped && ['tin12345khang','chuot','lam','long','default','huy','kiet','gia_beo','kid_em_quan'].includes(this.p.specialCharacter))) ? 'flex' : 'none';
         const btnFruitF = document.getElementById('skill-f-btn');
         if (btnFruitF) {
             btnFruitF.style.display = fireFruitActive ? 'flex' : 'none';
@@ -8256,7 +8644,824 @@ class Game {
         if (this.pRig && this.pRig.fishingRodGroup) this.pRig.fishingRodGroup.visible = !!this.p.fishingRodEquipped;
     }
     
+    // ===== VÕ CƠ BẢN Z: bấm nhanh = vòng địa chấn, giữ 0,45s rồi thả = đường nứt =====
+    usesCombatZ() {
+        return !!(this.p && this.p.isEquipped && !this.p.equipFireFruit && !this.p.fishingRodEquipped);
+    }
+
+    pressCombatZ() {
+        if (this.introCinematic || this.combatZPressedAt || this.p.isDead || (this.p.cds.combatZ || 0) > 0) return;
+        this.combatZPressedAt = performance.now();
+        this.combatZTimer = setTimeout(() => {
+            const btn = document.getElementById('skill-z-btn');
+            if (btn) btn.style.boxShadow = '0 0 16px 6px #ffb347';     // đã đủ lực cho đường nứt
+        }, 450);
+    }
+
+    releaseCombatZ(cancel = false) {
+        const start = this.combatZPressedAt;
+        if (!start) return;
+        this.combatZPressedAt = 0;
+        clearTimeout(this.combatZTimer);
+        const btn = document.getElementById('skill-z-btn');
+        if (btn) btn.style.boxShadow = '';
+        if (cancel || !this.usesCombatZ()) return;
+        this.combatZStyle = performance.now() - start >= 450 ? 'line' : 'ring';
+        this.handleSkillZ();
+        this.combatZStyle = null;
+    }
+
+    setupCombatZInput() {
+        const btn = document.getElementById('skill-z-btn');
+        const press = e => {
+            e.preventDefault();
+            if (this.introCinematic) return;
+            if (this.usesCombatZ()) this.pressCombatZ(); else this.handleSkillZ();
+        };
+        if (btn) {
+            btn.addEventListener('mousedown', press);
+            btn.addEventListener('touchstart', press, { passive: false });
+            btn.addEventListener('touchend', () => this.releaseCombatZ());
+            btn.addEventListener('touchcancel', () => this.releaseCombatZ(true));
+        }
+        window.addEventListener('mouseup', () => this.releaseCombatZ());
+        window.addEventListener('keyup', e => { if (String(e.key).toLowerCase() === 'z') this.releaseCombatZ(); });
+        window.addEventListener('blur', () => this.releaseCombatZ(true));
+    }
+
+    // Gai đá chĩa ra ngoài (càng xa càng to), vết nứt phát sáng, đá văng
+    buildRockAssets() {
+        if (this.spikeGeometry) return;
+        const roughen = (geo, amount) => {           // làm méo đỉnh để giống đá, đỉnh trùng nhau méo như nhau
+            const pos = geo.attributes.position;
+            const noise = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return (v - Math.floor(v)) - 0.5; };
+            for (let i = 0; i < pos.count; i++) {
+                const x = Math.round(pos.getX(i) * 100) / 100, y = Math.round(pos.getY(i) * 100) / 100, z = Math.round(pos.getZ(i) * 100) / 100;
+                if (y > 0.49) continue;              // giữ mũi nhọn
+                pos.setXYZ(i, x + noise(x + y, z) * amount, y + noise(y, x - z) * amount * 0.3, z + noise(z + y, x) * amount);
+            }
+            geo.computeVertexNormals();
+            return geo;
+        };
+        this.spikeGeometry = roughen(new THREE.ConeGeometry(0.5, 1, 6, 3), 0.28);
+        this.spikeGeometry.translate(0, 0.5, 0);     // gốc gai nằm ở chân
+        this.chunkGeometry = roughen(new THREE.DodecahedronGeometry(0.5, 0), 0.22);
+        this.crackGeometry = new THREE.PlaneGeometry(1, 1);
+        this.crackGeometry.rotateX(-Math.PI / 2);
+        this.rockMaterials = [0x8a6b4f, 0x6e553f, 0xa3835f].map(c => new THREE.MeshPhongMaterial({ color: c, flatShading: true, shininess: 4 }));
+    }
+
+    performCombatZEffect(style, dir) {
+        const floorY = this.p.inFishmanShip ? FISHMAN_SHIP.floorY : (this.p.buildingHeight || 0);
+        this.buildRockAssets();
+        const group = new THREE.Group();
+        const few = this.performanceMode;
+        const ox = this.p.x, oz = this.p.y;
+        const spikes = [], chunks = [];
+        const up = new THREE.Vector3(0, 1, 0);
+        const rand = (a, b) => a + Math.random() * (b - a);
+        const material = () => this.rockMaterials[Math.floor(Math.random() * 3)];
+
+        // angle: hướng chĩa; tilt: độ ngả khỏi phương thẳng đứng
+        const addSpike = (x, z, angle, tilt, width, length, delay) => {
+            const mesh = new THREE.Mesh(this.spikeGeometry, material());
+            const axis = new THREE.Vector3(Math.cos(angle) * Math.sin(tilt), Math.cos(tilt), Math.sin(angle) * Math.sin(tilt)).normalize();
+            mesh.quaternion.setFromUnitVectors(up, axis);
+            mesh.position.set(x, floorY - 3, z);
+            mesh.visible = false;
+            group.add(mesh);
+            spikes.push({ mesh, width, length, delay });
+        };
+        const addCluster = (x, z, angle, tilt, width, length, delay) => {
+            addSpike(x, z, angle, tilt, width, length, delay);
+            const sides = few ? 0 : 2;
+            for (let i = 0; i < sides; i++) {
+                const a = angle + (i ? 1 : -1) * rand(0.5, 0.9);
+                addSpike(x + Math.cos(a) * width * 0.4, z + Math.sin(a) * width * 0.4, a, tilt * rand(0.8, 1.2), width * 0.6, length * rand(0.4, 0.65), delay + 30);
+            }
+        };
+
+        // vết nứt đen ngoằn ngoèo, đặt cao hơn mặt đảo (đỉnh đất = 2, mặt sông = 3)
+        const crackMaterial = new THREE.MeshBasicMaterial({ color: 0x0b0806, transparent: true, depthWrite: false });
+        const addCrack = (angle, reach) => {
+            let x = ox, z = oz;
+            const pieces = 6;
+            for (let i = 0; i < pieces; i++) {
+                const a = angle + (i % 2 ? 1 : -1) * rand(0.15, 0.5);
+                const len = reach / pieces * 1.15;
+                const nx = x + Math.cos(a) * len, nz = z + Math.sin(a) * len;
+                const seg = new THREE.Mesh(this.crackGeometry, crackMaterial);
+                seg.scale.set(len, 1, 5 * (1 - i / pieces) + 1.5);
+                seg.position.set((x + nx) / 2, floorY + 4, (z + nz) / 2);
+                seg.rotation.y = -a;
+                group.add(seg);
+                x = nx; z = nz;
+            }
+        };
+
+        const addChunk = (angle, delay) => {
+            const mesh = new THREE.Mesh(this.chunkGeometry, material());
+            const s = rand(5, 13);
+            mesh.scale.set(s, s * 0.7, s);
+            mesh.visible = false;
+            group.add(mesh);
+            chunks.push({ mesh, angle, delay, start: rand(30, 110), speed: rand(90, 220), height: rand(40, 110) });
+        };
+
+        if (style === 'ring') {
+            // [bán kính, số cụm, rộng, dài, độ ngả]
+            [[55, 8, 16, 34, 0.55], [125, 10, 30, 75, 0.8], [220, 12, 46, 125, 0.9]].forEach(([radius, count, width, length, tilt], ring) => {
+                const n = few ? Math.ceil(count * 0.7) : count;
+                for (let i = 0; i < n; i++) {
+                    const a = (i / n) * Math.PI * 2 + ring * 0.35 + rand(-0.12, 0.12);
+                    addCluster(ox + Math.cos(a) * radius, oz + Math.sin(a) * radius, a, tilt + rand(-0.1, 0.1),
+                        width * rand(0.85, 1.2), length * rand(0.8, 1.25), ring * 100);
+                }
+            });
+            for (let i = 0; i < (few ? 5 : 9); i++) addCrack((i / (few ? 5 : 9)) * Math.PI * 2 + rand(-0.2, 0.2), rand(230, 310));
+            for (let i = 0; i < (few ? 10 : 26); i++) addChunk(rand(0, Math.PI * 2), rand(0, 150));
+        } else {
+            const heading = Math.atan2(dir.y, dir.x);
+            const ux = Math.cos(heading), uz = Math.sin(heading);
+            const n = few ? 5 : 7;
+            for (let i = 0; i < n; i++) {
+                const f = i / (n - 1), d = 55 + f * 350;
+                [-1, 1].forEach(side => {
+                    const off = side * (14 + f * 30);
+                    addCluster(ox + ux * d - uz * off, oz + uz * d + ux * off, heading + side * 0.75, 0.6,
+                        16 + f * 30, 34 + f * 90, i * 65);
+                });
+            }
+            addCrack(heading, 430); addCrack(heading - 0.12, 300); addCrack(heading + 0.12, 300);
+            for (let i = 0; i < (few ? 8 : 18); i++) addChunk(heading + rand(-0.6, 0.6), rand(0, 350));
+        }
+
+        this.scene.add(group);
+        this.applyShake(style === 'ring' ? 18 : 14);
+        this.createParticles(ox, oz, '#b08d68', few ? 14 : 36, 10);
+
+        const started = performance.now();
+        const END = 1300;
+        const animate = now => {
+            const elapsed = now - started;
+            spikes.forEach(s => {
+                const t = elapsed - s.delay;
+                let k = 0;                                   // 0 = chưa nhô, 1 = nhô hết
+                if (t > 0 && t < 130) k = 1 - Math.pow(1 - t / 130, 3);
+                else if (t >= 130 && t < 650) k = 1;
+                else if (t >= 650 && t < 950) k = 1 - (t - 650) / 300;
+                s.mesh.visible = k > 0.01;
+                s.mesh.scale.set(s.width * (0.5 + 0.5 * k), Math.max(0.01, s.length * k), s.width * (0.5 + 0.5 * k));
+            });
+            chunks.forEach(c => {
+                const t = (elapsed - c.delay) / 700;
+                c.mesh.visible = t > 0 && t < 1;
+                if (!c.mesh.visible) return;
+                const d = c.start + c.speed * t;
+                c.mesh.position.set(ox + Math.cos(c.angle) * d, floorY + 4 * c.height * t * (1 - t), oz + Math.sin(c.angle) * d);
+                c.mesh.rotation.x = t * 7; c.mesh.rotation.z = t * 5;
+            });
+            crackMaterial.opacity = Math.max(0, Math.min(1, (END - elapsed) / 600));
+            if (elapsed < END) requestAnimationFrame(animate);
+            else this.scene.remove(group);
+        };
+        animate(started);
+    }
+
+    // ===== HIỆU ỨNG VÕ ĐIỆN (chỉ hình ảnh, không đổi sát thương) =====
+    electricFx(duration, build) {
+        if (!this.boltGeometry) this.boltGeometry = new THREE.BoxGeometry(1, 1, 1);
+        const floorY = this.p.inFishmanShip ? FISHMAN_SHIP.floorY : (this.p.isAtSea ? -34 - (Number(this.p.seaDepth) || 0) : (this.p.buildingHeight || 0));
+        const group = new THREE.Group();
+        const material = color => new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false });
+        const bright = material(0xfffbd0), blue = material(0x38e8ff);
+        const bolts = [];
+        const rand = v => (Math.random() - 0.5) * 2 * v;
+        const UP = new THREE.Vector3(1, 0, 0);
+
+        // một tia sét zíc zắc từ a đến b
+        const bolt = (a, b, thick, jitter, mat = bright, pieces = 7) => {
+            const segments = [];
+            for (let i = 0; i < pieces; i++) {
+                const mesh = new THREE.Mesh(this.boltGeometry, mat);
+                group.add(mesh);
+                segments.push(mesh);
+            }
+            const shape = () => {
+                let prev = new THREE.Vector3(a.x, a.y, a.z);
+                segments.forEach((mesh, i) => {
+                    const t = (i + 1) / pieces, end = i === pieces - 1;
+                    const next = new THREE.Vector3(
+                        a.x + (b.x - a.x) * t + (end ? 0 : rand(jitter)),
+                        a.y + (b.y - a.y) * t + (end ? 0 : rand(jitter * 0.6)),
+                        a.z + (b.z - a.z) * t + (end ? 0 : rand(jitter)));
+                    const d = next.clone().sub(prev);
+                    mesh.scale.set(d.length() || 0.01, thick, thick);
+                    mesh.position.copy(prev).addScaledVector(d, 0.5);
+                    mesh.quaternion.setFromUnitVectors(UP, d.normalize());
+                    prev = next;
+                });
+            };
+            shape();
+            bolts.push(shape);
+        };
+
+        const update = build({ group, bolt, material, bright, blue, floorY, rand, few: this.performanceMode });
+        this.scene.add(group);
+        const started = performance.now();
+        let lastFlicker = started;
+        const animate = now => {
+            const k = Math.min(1, (now - started) / duration);
+            if (now - lastFlicker > 55) { bolts.forEach(shape => shape()); lastFlicker = now; }
+            const fade = k < 0.5 ? 1 : (1 - k) * 2;
+            group.traverse(o => { if (o.material) o.material.opacity = fade * (o.userData.alpha || 1); });
+            if (update) update(k);
+            if (k < 1) requestAnimationFrame(animate);
+            else this.scene.remove(group);
+        };
+        animate(started);
+    }
+
+    // Đánh thường: tia điện tóe trước nắm đấm
+    electricPunchFx(dir) {
+        const len = Math.hypot(dir.x, dir.y) || 1, ux = dir.x / len, uz = dir.y / len;
+        const x = this.p.x + ux * 30, z = this.p.y + uz * 30;
+        this.electricFx(220, ({ bolt, floorY, rand, few, blue }) => {
+            const y = floorY + 28;
+            for (let i = 0; i < (few ? 3 : 6); i++)
+                bolt({ x, y, z }, { x: x + ux * 22 + rand(26), y: y + rand(24), z: z + uz * 22 + rand(26) }, 2, 8, i % 2 ? blue : undefined, 4);
+        });
+    }
+
+    // Z - lôi bộ: đường sét, 3 bóng mờ, nổ vòng điện ở cuối
+    electricDashFx(sx, sz) {
+        const ex = this.p.x, ez = this.p.y;
+        this.electricFx(650, ({ group, bolt, material, floorY, rand, few, blue }) => {
+            const y = floorY + 24;
+            const a = { x: sx, y, z: sz }, b = { x: ex, y, z: ez };
+            bolt(a, b, 7, 26);
+            bolt(a, b, 3, 40, blue);
+            if (!few) bolt(a, b, 2, 55, blue);
+
+            const ghost = material(0x6fe9ff);
+            if (!this.ghostGeometry) this.ghostGeometry = new THREE.CylinderGeometry(9, 12, 42, 8);
+            [0.15, 0.4, 0.65].forEach((t, i) => {
+                const mesh = new THREE.Mesh(this.ghostGeometry, i ? ghost : ghost.clone());
+                mesh.position.set(sx + (ex - sx) * t, floorY + 23, sz + (ez - sz) * t);
+                mesh.userData.alpha = 0.2 + i * 0.14;
+                group.add(mesh);
+            });
+
+            const rays = few ? 7 : 12;
+            for (let i = 0; i < rays; i++) {
+                const angle = i / rays * Math.PI * 2, r = 130 + rand(30);
+                bolt({ x: ex, y: floorY + 6, z: ez }, { x: ex + Math.cos(angle) * r, y: floorY + 5, z: ez + Math.sin(angle) * r }, 3.5, 16, i % 2 ? blue : undefined, 5);
+            }
+            if (!this.shockRingGeometry) this.shockRingGeometry = new THREE.RingGeometry(0.86, 1, 40);
+            const ring = new THREE.Mesh(this.shockRingGeometry, material(0x9ff4ff));
+            ring.material.side = THREE.DoubleSide;
+            ring.rotation.x = -Math.PI / 2;
+            ring.position.set(ex, floorY + 5, ez);
+            group.add(ring);
+            return k => { const r = 30 + 220 * Math.sqrt(k); ring.scale.set(r, r, 1); };
+        });
+        this.applyShake(12);
+    }
+
+    // X - lôi pháo: cầu điện bùng ra và sét nhánh dọc theo tia
+    electricBeamFx(dir) {
+        const len = Math.hypot(dir.x, dir.y) || 1, ux = dir.x / len, uz = dir.y / len;
+        const x = this.p.x + ux * 38, z = this.p.y + uz * 38;
+        this.electricFx(500, ({ group, bolt, material, floorY, rand, few, blue }) => {
+            const y = floorY + 28;
+            if (!this.orbGeometry) this.orbGeometry = new THREE.SphereGeometry(1, 14, 10);
+            const orb = new THREE.Mesh(this.orbGeometry, material(0xc8fbff));
+            orb.position.set(x, y, z);
+            group.add(orb);
+            for (let i = 0; i < (few ? 5 : 10); i++) {
+                const d = 40 + i * (few ? 110 : 55), side = (i % 2 ? 1 : -1) * (45 + rand(20));
+                const from = { x: x + ux * d, y, z: z + uz * d };
+                bolt(from, { x: from.x + ux * 50 - uz * side, y: y + rand(30), z: from.z + uz * 50 + ux * side }, 3, 13, i % 2 ? blue : undefined, 5);
+            }
+            bolt({ x, y, z }, { x: x + ux * 600, y, z: z + uz * 600 }, 6, 20);
+            return k => { const s = 14 + 26 * Math.sin(Math.PI * Math.min(1, k * 1.6)); orb.scale.set(s, s, s); };
+        });
+        this.applyShake(8);
+    }
+
+    // ===== HIỆU ỨNG VÕ NGƯỜI CÁ (chỉ hình ảnh) =====
+    buildWaterAssets() {
+        if (this.waveGeometry) return;
+        this.waveGeometry = new THREE.CylinderGeometry(1.15, 0.9, 1, 40, 1, true);
+        const pos = this.waveGeometry.attributes.position;
+        for (let i = 0; i < pos.count; i++) {                 // mép trên nhấp nhô như sóng
+            if (pos.getY(i) > 0) pos.setY(i, 0.5 + 0.22 * Math.sin(Math.atan2(pos.getZ(i), pos.getX(i)) * 9));
+        }
+        this.waveGeometry.translate(0, 0.5, 0);
+        this.waterRingGeometry = new THREE.TorusGeometry(1, 0.09, 8, 32);
+        this.dropGeometry = new THREE.SphereGeometry(1, 8, 6);
+    }
+
+    // Đánh thường: vòng sóng nước bắn ra trước nắm đấm
+    waterPunchFx(dir) {
+        this.buildWaterAssets();
+        const heading = Math.atan2(dir.x, dir.y), ux = Math.sin(heading), uz = Math.cos(heading);
+        const x = this.p.x, z = this.p.y;
+        this.electricFx(280, ({ group, material, floorY, few }) => {
+            const rings = (few ? [0] : [0, 1]).map(i => {
+                const ring = new THREE.Mesh(this.waterRingGeometry, material(i ? 0xc9ffff : 0x18c8f0));
+                ring.rotation.y = heading;
+                group.add(ring);
+                return ring;
+            });
+            return k => rings.forEach((ring, i) => {
+                const t = Math.max(0, k - i * 0.2), d = 28 + 75 * t, s = 6 + 26 * t;
+                ring.position.set(x + ux * d, floorY + 28, z + uz * d);
+                ring.scale.set(s, s, s);
+            });
+        });
+    }
+
+    // Z - sóng thần: tường nước tròn dâng lên rồi đổ xuống
+    waterWaveFx() {
+        this.buildWaterAssets();
+        const x = this.p.x, z = this.p.y;
+        this.electricFx(800, ({ group, material, floorY, rand, few }) => {
+            const walls = [[0x18b8e8, 1, 62, 0.65], [0xbdf8ff, 0.72, 40, 0.5]].map(([color, size, height, alpha]) => {
+                const mesh = new THREE.Mesh(this.waveGeometry, material(color));
+                mesh.material.side = THREE.DoubleSide;
+                mesh.userData.alpha = alpha;
+                mesh.position.set(x, floorY + 3, z);
+                group.add(mesh);
+                return { mesh, size, height };
+            });
+            const dropMaterial = material(0x8ef0ff);
+            const drops = Array.from({ length: few ? 12 : 32 }, () => {
+                const mesh = new THREE.Mesh(this.dropGeometry, dropMaterial);
+                const s = 2.5 + Math.abs(rand(3));
+                mesh.scale.set(s, s * 1.5, s);
+                group.add(mesh);
+                return { mesh, angle: rand(Math.PI), speed: 90 + rand(40), height: 85 + rand(35) };
+            });
+            return k => {
+                walls.forEach(w => {
+                    const r = (25 + 105 * Math.sqrt(k)) * w.size;
+                    w.mesh.scale.set(r, Math.max(1, w.height * Math.sin(Math.PI * Math.min(1, k * 1.1))), r);
+                });
+                drops.forEach(d => {
+                    const r = 30 + d.speed * k;
+                    d.mesh.position.set(x + Math.cos(d.angle) * r, floorY + 8 + d.height * 4 * k * (1 - k), z + Math.sin(d.angle) * r);
+                });
+            };
+        });
+    }
+
+    // X - thủy pháo: vòng xoáy chạy dọc tia, gắn vào nhóm tia nên tự mất theo tia
+    addBeamVortex(group) {
+        this.buildWaterAssets();
+        const material = new THREE.MeshBasicMaterial({ color: 0x7ff3ff, transparent: true, opacity: 0.8, depthWrite: false });
+        return Array.from({ length: this.performanceMode ? 4 : 8 }, () => {
+            const ring = new THREE.Mesh(this.waterRingGeometry, material);
+            group.add(ring);
+            return ring;
+        });
+    }
+
+    spinBeamVortex(rings, length) {
+        const now = performance.now();
+        rings.forEach((ring, i) => {
+            const t = (now / 650 + i / rings.length) % 1;
+            const s = 22 + 16 * t + 4 * Math.sin(now / 70 + i);
+            ring.position.set(0, 0, -length / 2 + length * t);
+            ring.scale.set(s, s, s * 2.5);
+            ring.rotation.z = now / 110 + i;
+        });
+    }
+
+    // ===== HIỆU ỨNG KIẾM LỬA KIẾN & MYTHIC (chỉ hình ảnh) =====
+    buildBladeAssets() {
+        if (this.arcGeometry) return;
+        this.arcGeometry = new THREE.RingGeometry(0.68, 1, 36, 1, Math.PI / 2 - 1.25, 2.5);   // lưỡi liềm
+        this.arcGeometry.rotateX(Math.PI / 2);                                                // nằm ngang, hướng +z
+        this.haloGeometry = new THREE.RingGeometry(0.82, 1, 48);
+        this.haloGeometry.rotateX(-Math.PI / 2);
+        this.discGeometry = new THREE.CircleGeometry(1, 40);
+        this.discGeometry.rotateX(-Math.PI / 2);
+        this.flameGeometry = new THREE.ConeGeometry(0.5, 1, 5);
+        this.flameGeometry.translate(0, 0.5, 0);
+        this.beamBoxGeometry = new THREE.BoxGeometry(1, 1, 1);
+    }
+
+    bladePart(group, geometry, material, alpha = 1) {
+        const mesh = new THREE.Mesh(geometry, material);
+        material.side = THREE.DoubleSide;
+        mesh.userData.alpha = alpha;
+        group.add(mesh);
+        return mesh;
+    }
+
+    // Đánh thường: tàn lửa / đốm sáng trước mũi kiếm
+    bladeSparksFx(dir, mythic) {
+        this.buildBladeAssets();
+        const heading = Math.atan2(dir.x, dir.y), x = this.p.x, z = this.p.y;
+        this.electricFx(420, ({ group, material, floorY, rand, few }) => {
+            const hot = material(mythic ? 0xfff3b0 : 0xff5a1f);
+            const bits = Array.from({ length: few ? 5 : 12 }, () => {
+                const mesh = this.bladePart(group, this.beamBoxGeometry, hot);
+                return { mesh, a: heading + rand(1.1), r: 45 + rand(20), y: 26 + rand(14), size: 2.5 + Math.abs(rand(2.5)) };
+            });
+            return k => bits.forEach(b => {
+                const r = b.r + 22 * k;
+                b.mesh.position.set(x + Math.sin(b.a) * r, floorY + b.y + 22 * k, z + Math.cos(b.a) * r);
+                b.mesh.scale.set(b.size, b.size, b.size);
+                b.mesh.rotation.set(k * 6, k * 4, 0);
+            });
+        });
+    }
+
+    // Lửa Z - hỏa trảm: vòng chém 360°, lửa lan ra, đất cháy xém
+    fireSpinFx() {
+        this.buildBladeAssets();
+        const x = this.p.x, z = this.p.y;
+        this.electricFx(1600, ({ group, material, floorY, rand, few }) => {
+            const scorch = this.bladePart(group, this.discGeometry, material(0x140a06), 0.6);
+            scorch.position.set(x, floorY + 3.5, z);
+            const blades = [0, Math.PI].map(offset => ({ offset, mesh: this.bladePart(group, this.arcGeometry, material(0xffb43a), 0.9) }));
+            const ring = this.bladePart(group, this.haloGeometry, material(0xff5a1f), 0.85);
+            const colors = [material(0xff3b12), material(0xff8a1f), material(0xffd04a)];
+            const count = few ? 14 : 34;
+            const flames = Array.from({ length: count }, (_, i) => ({
+                mesh: this.bladePart(group, this.flameGeometry, colors[i % 3], 0.9),
+                a: i / count * Math.PI * 2, tall: 28 + Math.abs(rand(30))
+            }));
+            return k => {
+                const t = Math.min(1, k * 4);                          // 0,4 giây đầu
+                const r = 30 + 200 * Math.sqrt(t);
+                scorch.scale.set(r * 0.9, 1, r * 0.9);
+                blades.forEach(b => {
+                    b.mesh.visible = t < 1;
+                    b.mesh.position.set(x, floorY + 28, z);
+                    b.mesh.rotation.y = b.offset + t * Math.PI * 2;
+                    b.mesh.scale.set(150, 1, 150);
+                });
+                ring.position.set(x, floorY + 6, z);
+                ring.scale.set(r, 1, r);
+                flames.forEach((f, i) => {
+                    const h = f.tall * Math.max(0, 1 - k) * (0.75 + 0.25 * Math.sin(k * 60 + i));
+                    f.mesh.position.set(x + Math.cos(f.a) * r, floorY + 2, z + Math.sin(f.a) * r);
+                    f.mesh.scale.set(12, Math.max(0.01, h), 12);
+                });
+            };
+        });
+        this.applyShake(10);
+    }
+
+    // Mythic Z - thập tự trảm: hai nhát chéo thành chữ X rồi nổ
+    mythicCrossFx(dir) {
+        this.buildBladeAssets();
+        const heading = Math.atan2(dir.x, dir.y), x = this.p.x + Math.sin(heading) * 90, z = this.p.y + Math.cos(heading) * 90;
+        this.electricFx(700, ({ group, material, floorY }) => {
+            const cross = new THREE.Group();
+            cross.position.set(x, floorY + 55, z);
+            cross.rotation.y = heading;
+            group.add(cross);
+            const gold = material(0xffd23f), white = material(0xffffff);
+            const slashes = [1, -1].map(side => {
+                const g = new THREE.Group();
+                g.rotation.z = side * Math.PI / 4;
+                const outer = this.bladePart(g, this.beamBoxGeometry, gold, 0.8);
+                const inner = this.bladePart(g, this.beamBoxGeometry, white);
+                cross.add(g);
+                return { outer, inner };
+            });
+            const ring = this.bladePart(group, this.haloGeometry, material(0xffe27a), 0.8);
+            return k => {
+                slashes.forEach((s, i) => {
+                    const t = Math.max(0, Math.min(1, (k - i * 0.14) / 0.18));
+                    s.outer.scale.set(Math.max(0.01, 230 * t), 14 * (1 - k * 0.6), 6);
+                    s.inner.scale.set(Math.max(0.01, 250 * t), 4, 8);
+                });
+                const burst = Math.max(0, (k - 0.35) / 0.65);
+                ring.visible = burst > 0;
+                ring.position.set(x, floorY + 6, z);
+                ring.scale.set(30 + 260 * burst, 1, 30 + 260 * burst);
+            };
+        });
+        this.createParticles(x, z, '#fff3b0', 30, 12);
+        this.applyShake(14);
+    }
+
+    // X - sóng kiếm: Lửa là đầu kiến hai càng, Mythic là lưỡi liềm vàng rạch đất
+    swordWaveFx(dir, mythic) {
+        this.buildBladeAssets();
+        const heading = Math.atan2(dir.x, dir.y), ux = Math.sin(heading), uz = Math.cos(heading);
+        const x = this.p.x, z = this.p.y;
+        this.electricFx(650, ({ group, material, floorY }) => {
+            const wave = new THREE.Group();
+            wave.rotation.y = heading;
+            group.add(wave);
+            const size = mythic ? 120 : 75;
+            const outer = this.bladePart(wave, this.arcGeometry, material(mythic ? 0xffcf33 : 0xff4a14), 0.9);
+            const inner = this.bladePart(wave, this.arcGeometry, material(mythic ? 0xffffff : 0xffc24a));
+            outer.scale.set(size, 1, size);
+            inner.scale.set(size * 0.82, 1, size * 0.82);
+            inner.position.y = 3;
+            const jaws = mythic ? [] : [-1, 1].map(side => {
+                const jaw = this.bladePart(wave, this.flameGeometry, material(0xff2a0a));
+                jaw.scale.set(20, 70, 20);
+                jaw.position.set(side * 42, 0, size * 0.75);
+                return { jaw, side };
+            });
+            const scratch = mythic ? this.bladePart(group, this.beamBoxGeometry, material(0x120d08), 0.85) : null;
+            return k => {
+                const d = Math.min(1, k / 0.77) * 600;                    // khớp đường bay của đạn chém
+                wave.position.set(x + ux * (d - size * 0.6), floorY + 28, z + uz * (d - size * 0.6));
+                wave.visible = k < 0.82;
+                jaws.forEach(({ jaw, side }) => {
+                    const bite = 0.5 + 0.5 * Math.sin(k * 30);
+                    jaw.rotation.set(Math.PI / 2, 0, side * (0.15 + 0.5 * bite));
+                });
+                if (scratch) {
+                    scratch.position.set(x + ux * d / 2, floorY + 4, z + uz * d / 2);
+                    scratch.rotation.y = heading;
+                    scratch.scale.set(10, 1, Math.max(1, d));
+                }
+            };
+        });
+    }
+
+    // Mythic C - thiên kiếm: trời tối, kiếm khổng lồ cắm xuống, đất nứt, sóng sáng
+    skySwordFx() {
+        this.buildBladeAssets();
+        const shade = document.createElement('div');
+        shade.style.cssText = 'position:fixed;inset:0;background:#05030f;opacity:0;pointer-events:none;z-index:1;transition:opacity .2s';
+        document.getElementById('game-canvas-container') ? document.getElementById('game-canvas-container').appendChild(shade) : document.body.appendChild(shade);
+        requestAnimationFrame(() => { shade.style.opacity = '0.45'; });
+        setTimeout(() => { shade.style.opacity = '0'; }, 800);
+        setTimeout(() => shade.remove(), 1100);
+
+        const x = this.p.x + 130 * Math.sin(Number(this.p.facing) || 0), z = this.p.y + 130 * Math.cos(Number(this.p.facing) || 0);
+        this.electricFx(1900, ({ group, material, floorY, rand, few }) => {
+            const sword = new THREE.Group();
+            group.add(sword);
+            const gold = material(0xffd23f), white = material(0xfffbe0);
+            const part = (mat, sx, sy, sz, y, alpha) => {
+                const mesh = this.bladePart(sword, this.beamBoxGeometry, mat, alpha);
+                mesh.scale.set(sx, sy, sz);
+                mesh.position.y = y;
+                return mesh;
+            };
+            part(white, 46, 330, 9, 200);                 // lưỡi
+            part(gold, 74, 340, 3, 202, 0.55);            // hào quang
+            part(gold, 140, 20, 24, 370);                 // chắn tay
+            part(gold, 18, 90, 18, 424);                  // chuôi
+            const tip = this.bladePart(sword, this.flameGeometry, white);
+            tip.scale.set(46, 50, 9);
+            tip.rotation.x = Math.PI;
+            tip.position.y = 36;
+
+            const crackMat = material(0x07040c);
+            const cracks = Array.from({ length: few ? 6 : 11 }, (_, i, all) => {
+                const a = i / (few ? 6 : 11) * Math.PI * 2 + rand(0.2), len = 210 + Math.abs(rand(140));
+                const mesh = this.bladePart(group, this.beamBoxGeometry, crackMat);
+                mesh.rotation.y = -a;
+                return { mesh, a, len };
+            });
+            const rings = [material(0xfff3b0), material(0xa29bfe)].map(mat => this.bladePart(group, this.haloGeometry, mat, 0.85));
+            return k => {
+                const fall = Math.min(1, k / 0.16);                        // chạm đất sau ~0,3 giây
+                sword.position.set(x, floorY - 10 + 700 * (1 - fall * fall), z);
+                const hit = Math.max(0, (k - 0.16) / 0.84);
+                cracks.forEach(c => {
+                    const len = Math.max(0.01, c.len * Math.min(1, hit * 6));
+                    c.mesh.visible = hit > 0;
+                    c.mesh.position.set(x + Math.cos(c.a) * len / 2, floorY + 4, z + Math.sin(c.a) * len / 2);
+                    c.mesh.scale.set(len, 1, 9);
+                });
+                rings.forEach((ring, i) => {
+                    const t = Math.max(0, Math.min(1, (hit - i * 0.1) * 2));
+                    ring.visible = t > 0 && t < 1;
+                    ring.position.set(x, floorY + 8 + i * 3, z);
+                    ring.scale.set(40 + 900 * t, 1, 40 + 900 * t);
+                });
+            };
+        });
+        setTimeout(() => { this.applyShake(30); this.createParticles(x, z, '#fff3b0', 70, 20); }, 300);
+    }
+
+    // ===== HIỆU ỨNG GẬY TRIỆU HỒI (chỉ hình ảnh) =====
+    // Đánh thường: đốm linh hồn tím bay ra
+    soulOrbFx(dir) {
+        this.buildBladeAssets();
+        if (!this.orbGeometry) this.orbGeometry = new THREE.SphereGeometry(1, 14, 10);
+        const heading = Math.atan2(dir.x, dir.y), x = this.p.x, z = this.p.y;
+        this.electricFx(450, ({ group, material, floorY, rand, few }) => {
+            const purple = material(0xc97bff);
+            const orbs = Array.from({ length: few ? 3 : 7 }, (_, i) => {
+                const mesh = this.bladePart(group, this.orbGeometry, purple, 0.9);
+                return { mesh, a: heading + rand(0.7), speed: 70 + Math.abs(rand(60)), y: 24 + rand(12), size: 4 + Math.abs(rand(3)), phase: i };
+            });
+            return k => orbs.forEach(o => {
+                const d = 35 + o.speed * k, sway = Math.sin(k * 14 + o.phase) * 9;
+                o.mesh.position.set(x + Math.sin(o.a) * d + Math.cos(o.a) * sway, floorY + o.y + 18 * k, z + Math.cos(o.a) * d - Math.sin(o.a) * sway);
+                const s = o.size * (1 - k * 0.5);
+                o.mesh.scale.set(s, s, s);
+            });
+        });
+    }
+
+    // Vòng phép xoay trên đất (dùng cho cổng triệu hồi và rừng gai)
+    magicCircleFx(x, z, radius, duration, pillar = false) {
+        this.buildBladeAssets();
+        if (!this.triangleGeometry) {
+            this.triangleGeometry = new THREE.RingGeometry(0.88, 1, 3);
+            this.triangleGeometry.rotateX(-Math.PI / 2);
+            this.portalGeometry = new THREE.CylinderGeometry(1, 1, 1, 24, 1, true);
+            this.portalGeometry.translate(0, 0.5, 0);
+        }
+        this.electricFx(duration, ({ group, material, floorY }) => {
+            const purple = material(0xb54dff), pale = material(0xf0c8ff);
+            const circle = new THREE.Group();
+            circle.position.set(x, floorY + 4.5, z);
+            group.add(circle);
+            const outer = this.bladePart(circle, this.haloGeometry, purple);
+            const inner = this.bladePart(circle, this.haloGeometry, pale, 0.8);
+            inner.scale.set(0.55, 1, 0.55);
+            const star = [0, Math.PI].map(angle => {
+                const mesh = this.bladePart(circle, this.triangleGeometry, pale, 0.9);
+                mesh.rotation.y = angle;
+                return mesh;
+            });
+            const column = pillar ? this.bladePart(group, this.portalGeometry, material(0x9b35e8), 0.45) : null;
+            return k => {
+                const s = radius * Math.min(1, k * 5);
+                circle.scale.set(s, 1, s);
+                circle.rotation.y = k * 5;
+                outer.visible = true;
+                if (column) {
+                    column.position.set(x, floorY + 3, z);
+                    column.scale.set(radius * 0.7, Math.max(1, 75 * Math.sin(Math.PI * Math.min(1, k * 1.4))), radius * 0.7);
+                }
+            };
+        });
+    }
+
+    // ===== HIỆU ỨNG VÕ TIN & VÕ MÁU (chỉ hình ảnh) =====
+    buildSpiritAssets() {
+        this.buildBladeAssets();
+        if (this.fistGeometry) return;
+        if (!this.orbGeometry) this.orbGeometry = new THREE.SphereGeometry(1, 14, 10);
+        this.fistGeometry = new THREE.DodecahedronGeometry(1, 0);
+    }
+
+    // Võ Tin: mỗi đòn có nắm đấm linh thể; Z thêm người khổng lồ sau lưng, cú cuối to nhất
+    tinHitFx(sequence) {
+        this.buildSpiritAssets();
+        const z = sequence.kind === 'z', last = z && sequence.hitsLeft <= 1, n = sequence.hitCount;
+        const t = sequence.target;
+        const tx = t ? t.x + (t.s || 0) / 2 : sequence.x + sequence.dir.x * 90;
+        const tz = t ? t.y + (t.s || 0) / 2 : sequence.y + sequence.dir.y * 90;
+        const px = this.p.x, pz = this.p.y, heading = Math.atan2(tx - px, tz - pz);
+        const ux = Math.sin(heading), uz = Math.cos(heading), side = n % 2 ? 1 : -1;
+        this.electricFx(last ? 520 : 240, ({ group, material, floorY, rand }) => {
+            const ghost = material(0x7fe7ff), white = material(0xeaffff);
+            const fist = this.bladePart(group, this.fistGeometry, ghost, 0.7);
+            const core = this.bladePart(group, this.fistGeometry, white, 0.8);
+            const ring = this.bladePart(group, this.haloGeometry, white, 0.8);
+            const size = last ? 42 : (z ? 20 : 13);
+            const stand = this.tinCompanion && this.tinCompanion.rig.root.position;
+            const fromX = stand ? stand.x : px - uz * side * 40, fromZ = stand ? stand.z : pz + ux * side * 40, y = floorY + 30 + rand(14);
+            return k => {
+                const hit = Math.min(1, k / 0.45);
+                fist.position.set(fromX + (tx - fromX) * hit, y, fromZ + (tz - fromZ) * hit);
+                fist.scale.set(size, size, size * 1.3);
+                core.position.copy(fist.position);
+                core.scale.set(size * 0.55, size * 0.55, size * 0.8);
+                const burst = Math.max(0, (k - 0.45) / 0.55), r = size + burst * (last ? 230 : 55);
+                ring.visible = burst > 0;
+                ring.position.set(tx, floorY + 6, tz);
+                ring.scale.set(r, 1, r);
+            };
+        });
+        if (z && n === 1) this.tinSpiritFx(heading, (sequence.hitsLeft) * sequence.hitInterval + 300);
+        if (last) this.applyShake(18);
+    }
+
+    tinSpiritFx(heading, duration) {
+        this.buildSpiritAssets();
+        const x = this.p.x - Math.sin(heading) * 60, z = this.p.y - Math.cos(heading) * 60;
+        this.electricFx(duration, ({ group, material, floorY }) => {
+            const spirit = new THREE.Group();
+            spirit.position.set(x, floorY, z);
+            spirit.rotation.y = heading;
+            group.add(spirit);
+            const body = material(0x4fd2ff);
+            const part = (geometry, sx, sy, sz, px, py) => {
+                const mesh = this.bladePart(spirit, geometry, body, 0.38);
+                mesh.scale.set(sx, sy, sz);
+                mesh.position.set(px, py, 0);
+                return mesh;
+            };
+            part(this.beamBoxGeometry, 74, 80, 36, 0, 80);                  // thân
+            part(this.orbGeometry, 26, 28, 26, 0, 146);                     // đầu
+            const arms = [-1, 1].map(s => part(this.fistGeometry, 24, 24, 34, s * 62, 90));
+            return k => arms.forEach((arm, i) => { arm.position.z = 18 + 48 * Math.max(0, Math.sin(k * 34 + i * Math.PI)); });
+        });
+    }
+
+    // Võ Tin X: mặt đồng hồ đứng kim dưới chân
+    tinClockFx() {
+        this.buildSpiritAssets();
+        const x = this.p.x, z = this.p.y;
+        this.electricFx(1800, ({ group, material, floorY }) => {
+            const clock = new THREE.Group();
+            clock.position.set(x, floorY + 5, z);
+            group.add(clock);
+            const line = material(0xd9f7ff), grey = material(0x8fa6b8);
+            this.bladePart(clock, this.haloGeometry, line);
+            this.bladePart(clock, this.haloGeometry, grey, 0.7).scale.set(0.72, 1, 0.72);
+            const bar = (angle, from, to, width) => {
+                const mesh = this.bladePart(clock, this.beamBoxGeometry, line);
+                mesh.scale.set(width, 0.01, to - from);
+                mesh.position.set(Math.sin(angle) * (from + to) / 2, 0, Math.cos(angle) * (from + to) / 2);
+                mesh.rotation.y = angle;
+            };
+            for (let i = 0; i < 12; i++) bar(i / 12 * Math.PI * 2, 0.78, 0.96, 0.035);
+            bar(0, 0, 0.55, 0.05);
+            bar(2.1, 0, 0.75, 0.03);
+            return k => { const s = 190 * Math.min(1, k * 6); clock.scale.set(s, s, s); };
+        });
+    }
+
+    // Võ Máu đánh thường: ba vệt cào lưu lại trong không khí
+    bloodClawFx(dir) {
+        this.buildSpiritAssets();
+        const heading = Math.atan2(dir.x, dir.y), x = this.p.x + Math.sin(heading) * 75, z = this.p.y + Math.cos(heading) * 75;
+        this.electricFx(550, ({ group, material, floorY }) => {
+            const claw = new THREE.Group();
+            claw.position.set(x, floorY + 34, z);
+            claw.rotation.y = heading;
+            group.add(claw);
+            const red = material(0xff2442);
+            const marks = [-1, 0, 1].map(i => {
+                const mesh = this.bladePart(claw, this.beamBoxGeometry, red, 0.95);
+                mesh.position.set(i * 18, -Math.abs(i) * 4, 0);
+                mesh.rotation.z = -0.6;
+                return mesh;
+            });
+            return k => marks.forEach(m => m.scale.set(5, Math.max(0.01, 72 * Math.min(1, k * 7)), 3));
+        });
+    }
+
+    // Võ Máu Z: vệt đỏ theo đường lao
+    bloodTrailFx(fromX, fromZ, toX, toZ) {
+        this.buildSpiritAssets();
+        this.electricFx(750, ({ group, material, floorY, rand, few }) => {
+            const dark = material(0x9f1022), bright = material(0xff405c);
+            const count = few ? 8 : 18;
+            const drops = Array.from({ length: count }, (_, i) => {
+                const t = i / (count - 1);
+                const mesh = this.bladePart(group, this.orbGeometry, i % 2 ? bright : dark, 0.85);
+                mesh.position.set(fromX + (toX - fromX) * t + rand(10), floorY + 24 + Math.sin(t * Math.PI) * 185, fromZ + (toZ - fromZ) * t + rand(10));
+                return { mesh, t };
+            });
+            return k => drops.forEach(d => {
+                const s = k * 0.56 < d.t * 0.42 ? 0.01 : 4 + 9 * d.t * (1 - k);   // hiện dần theo người lao
+                d.mesh.scale.set(s, s, s);
+            });
+        });
+    }
+
+    // Võ Máu: vũng máu và gai trồi quanh mục tiêu (dùng khi Z chạm đất và khi X siết)
+    bloodBurstFx(x, z, grip = false) {
+        this.buildSpiritAssets();
+        this.electricFx(grip ? 1400 : 800, ({ group, material, floorY, few }) => {
+            const pool = this.bladePart(group, this.discGeometry, material(0x4a0410), 0.75);
+            pool.position.set(x, floorY + 3.5, z);
+            const red = material(0xb30f28);
+            const count = grip ? 5 : (few ? 8 : 14);
+            const spikes = Array.from({ length: count }, (_, i) => {
+                const a = i / count * Math.PI * 2, radius = grip ? 46 : 70;
+                const mesh = this.bladePart(group, this.flameGeometry, red, 0.95);
+                mesh.position.set(x + Math.cos(a) * radius, floorY + 2, z + Math.sin(a) * radius);
+                const lean = grip ? -0.45 : 0.6;                     // X: chụm vào như ngón tay, Z: bung ra
+                mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0),
+                    new THREE.Vector3(Math.cos(a) * Math.sin(lean), Math.cos(lean), Math.sin(a) * Math.sin(lean)).normalize());
+                return mesh;
+            });
+            return k => {
+                const r = 25 + 75 * Math.min(1, k * 4);
+                pool.scale.set(r, 1, r);
+                const rise = Math.min(1, k * 6) * Math.min(1, (1 - k) * 4);
+                const pulse = grip ? 1 + 0.12 * Math.sin(k * 40) : 1;
+                spikes.forEach(s => s.scale.set(16, Math.max(0.01, (grip ? 105 : 62) * rise * pulse), 16));
+            };
+        });
+        if (!grip) this.applyShake(14);
+    }
+
     handleSkillZ() { 
+        if (this.rodC && (this.rodC.type === 'huy' || this.rodC.type === 'kid_em_quan')) return;
         if ((this.isTinTimeStopped() && !this.isPlayerTinTimeStopActive()) || (this.p.fishmanStunUntil || 0) > Date.now() || (this.tinBossFight && this.tinBossFight.phase !== 'fight')) return;
         if(this.p.isDead) return;
 
@@ -8334,6 +9539,7 @@ class Game {
                 });
             }
             this.p.cds.fishmanZ = 4500;
+            this.waterWaveFx();
             this.p.isSlamming = true;
             this.applyShake(12);
             this.createParticles(this.p.x, this.p.y, '#16d9e8', 34, 12);
@@ -8352,9 +9558,11 @@ class Game {
         if (this.p.equipMythic && (this.p.cds.mythicZ || 0) <= 0) {
             powerSwd += 150; range = Math.max(range, 500); color = "#f1c40f";
             this.p.cds.mythicZ = 3000; used = true;
+            this.mythicCrossFx(this.getInputDirection());
         } else if (this.p.equipFireAnt && (this.p.cds.fireantZ || 0) <= 0) {
             powerSwd += 45; range = Math.max(range, 350); color = (color === "#fff") ? "#e67e22" : color;
             this.p.cds.fireantZ = 3000; used = true;
+            this.fireSpinFx();
         }
 
         if (this.p.equipElectric && (this.p.cds.electricZ || 0) <= 0) {
@@ -8362,9 +9570,11 @@ class Game {
             let vx = dir.x * 300;
             let vy = dir.y * 300;
             
+            const dashStartX = this.p.x, dashStartY = this.p.y;
             this.createParticles(this.p.x, this.p.y, "#f39c12", 20, 5);
             this.movePlayerWithCityCollision(vx, vy); 
             this.createParticles(this.p.x, this.p.y, "#f1c40f", 30, 8);
+            this.electricDashFx(dashStartX, dashStartY);
             
             powerMar += 80; range = Math.max(range, 250); color = "#f1c40f";
             this.p.cds.electricZ = 4000; used = true;
@@ -8382,8 +9592,19 @@ class Game {
         dmg *= this.getRaceMults().dmg * (this.p.hakiActive ? 2 : 1); 
 
         this.createParticles(this.p.x, this.p.y, color, 30, 10); this.applyShake(10); 
-        this.ents.forEach(e => { if(this.isPlayerDamageableEnemy(e) && this.isSameCombatLayer(e) && Math.hypot(this.p.x-e.x, this.p.y-e.y) < range) { this.applyDamage(e, dmg); } }); 
-        this.checkPvPHit(range, dmg);
+        const combatStyle = this.p.isEquipped ? (this.combatZStyle || 'ring') : null;
+        const lineDir = this.getInputDirection();
+        const inLine = t => {                       // dải 430 x 140 phía trước
+            const dx = t.x + (t.s || 0) / 2 - this.p.x, dy = t.y + (t.s || 0) / 2 - this.p.y;
+            const len = Math.hypot(lineDir.x, lineDir.y) || 1;
+            const along = (dx * lineDir.x + dy * lineDir.y) / len;
+            const side = Math.abs(dx * lineDir.y - dy * lineDir.x) / len;
+            return along > -20 && along < 430 && side < 70 + (t.s || 0) / 2;
+        };
+        if (combatStyle === 'line') this.ents.forEach(e => { if (this.isPlayerDamageableEnemy(e) && this.isSameCombatLayer(e) && inLine(e)) this.applyDamage(e, dmg); });
+        else this.ents.forEach(e => { if(this.isPlayerDamageableEnemy(e) && this.isSameCombatLayer(e) && Math.hypot(this.p.x-e.x, this.p.y-e.y) < range) { this.applyDamage(e, dmg); } }); 
+        if (combatStyle) this.performCombatZEffect(combatStyle, lineDir);
+        this.checkPvPHit(combatStyle === 'line' ? 430 : range, dmg, combatStyle === 'line' ? inLine : null);
         setTimeout(() => { this.p.isSlamming = false; }, 400); 
     }
     
@@ -8443,6 +9664,7 @@ class Game {
     }
 
     handleSkillX() { 
+        if (this.rodC && (this.rodC.type === 'huy' || this.rodC.type === 'kid_em_quan')) return;
         if ((this.isTinTimeStopped() && !this.isPlayerTinTimeStopActive()) || (this.p.fishmanStunUntil || 0) > Date.now() || (this.tinBossFight && this.tinBossFight.phase !== 'fight')) return;
         if(this.p.isDead) return;
 
@@ -8492,9 +9714,10 @@ class Game {
             outer.position.y = 0;
             inner.position.y = 1;
             group.add(outer, inner);
+            const vortex = this.addBeamVortex(group);
             this.scene.add(group);
             this.fishmanBeam = {
-                group, dir: { x: d.x, y: d.y },
+                group, vortex, dir: { x: d.x, y: d.y },
                 endsAt: Date.now() + 3000,
                 nextDamageAt: 0
             };
@@ -8513,11 +9736,13 @@ class Game {
             let dmg = (this.p.swd * 400) * this.getRaceMults().dmg * (this.p.hakiActive ? 2 : 1);
             this.spawnProjectile3D({ x: this.p.x, y: this.p.y, vx: pVx, vy: pVy, life: 30, c: "#f1c40f", dmg: dmg, size: 80, pierce: true, isLaser: false }); 
             this.p.cds.mythicX = 5000; used = true;
+            this.swordWaveFx(dir, true);
         } else if (this.p.equipFireAnt && (this.p.cds.fireantX || 0) <= 0) {
             let speed = 20; let pVx = dir.x * speed; let pVy = dir.y * speed; 
             let dmg = (this.p.swd * 70) * this.getRaceMults().dmg * (this.p.hakiActive ? 2 : 1);
             this.spawnProjectile3D({ x: this.p.x, y: this.p.y, vx: pVx, vy: pVy, life: 30, c: "#e74c3c", dmg: dmg, size: 50, pierce: true, isLaser: false }); 
             this.p.cds.fireantX = 5000; used = true;
+            this.swordWaveFx(dir, false);
         }
 
         if (this.p.equipElectric && (this.p.cds.electricX || 0) <= 0) {
@@ -8525,6 +9750,7 @@ class Game {
             let dmg = (this.p.mar * 150) * this.getRaceMults().dmg * (this.p.hakiActive ? 2 : 1);
             this.spawnProjectile3D({ x: this.p.x, y: this.p.y, vx: pVx, vy: pVy, life: 30, c: "#00fbff", dmg: dmg, size: 50, pierce: true, isLaser: true }); 
             this.p.cds.electricX = 5000; used = true;
+            this.electricBeamFx(dir);
         }
 
         if (!used) return; 
@@ -8550,6 +9776,7 @@ class Game {
             this.p.y + beam.dir.y * (length / 2)
         );
         beam.group.rotation.y = angle;
+        this.spinBeamVortex(beam.vortex, length);
 
         if (now >= beam.nextDamageAt) {
             const damage = Math.max(1, this.p.mar * 8) * this.getRaceMults().dmg * (this.p.hakiActive ? 2 : 1);
@@ -8608,6 +9835,7 @@ class Game {
             this.createParticles(target.x + target.s / 2, target.y + target.s / 2, '#e63950', 18, 9);
         }
          
+        this.bloodClawFx(dir);
         const swipe = new THREE.Group();
         for (let i = 0; i < 3; i++) {
             const arc = new THREE.Mesh(
@@ -8657,6 +9885,7 @@ class Game {
             toZ: this.p.y + dz / dist * travel
         };
         this.p.cds.lamBeoZ = 9000;
+        this.bloodTrailFx(this.p.x, this.p.y, this.lamBeoMoveState.toX, this.lamBeoMoveState.toZ);
         this.p.isSlamming = true;
         this.p.lamBeoHopY = 0;
         this.createParticles(this.p.x, this.p.y, '#e63950', 30, 12);
@@ -8805,6 +10034,7 @@ class Game {
         };
         this.createParticles(this.p.x - aimDir.x * 24, this.p.y - aimDir.y * 24, '#ff405c', 22, 10);
         this.createParticles(target.x + target.s / 2, target.y + target.s / 2, '#ff405c', 28, 12);
+        this.bloodBurstFx(target.x + (target.s || 0) / 2, target.y + (target.s || 0) / 2, true);
         this.showMsg('🩸 VÕ MÁU – X: HUYẾT THỦ TỪ SAU LƯNG! Bàn tay vươn dài bắt giữ mục tiêu.');
         this.updateUI();
     }
@@ -8822,6 +10052,7 @@ class Game {
                 this.p.lamBeoHopY = 0;
                 this.p.isSlamming = false;
                 this.lamBeoMoveState = null;
+                this.bloodBurstFx(this.p.x, this.p.y);
                 const target = move.target;
                 if (target && this.ents.includes(target) && target.hp > 0) {
                     const start = now;
@@ -9654,9 +10885,63 @@ class Game {
         }
     }
 
+    // ===== Chiêu C cần câu =====
+    updateRodC() {
+        const now=Date.now(),s=this.rodC;
+        const overlay=document.getElementById('c-cd-overlay');
+        if(overlay&&RodC.SKILLS[this.p&&this.p.specialCharacter]&&this.p.fishingRodEquipped)overlay.style.height=(Math.max(0,(this.rodCReadyAt||0)-now)/(this.rodCCooldown||1)*100)+'%';
+        if(!s)return;
+        if(this.p.isDead){this.rodCBonusUntil=0;RodC.stop(this);return;}
+        const valid=this.fishingState===s.state&&s.state.phase==='catch';
+        const fish=valid&&this.fishingFishRig&&this.fishingFishRig.root; if(fish)s.at=fish.position.clone();
+        if(!valid)s.left=0; /* cá đã bắt xong thì vẫn diễn hết hiệu ứng */
+        if(s.at)RodC.animate(s,now-s.start,s.at,this);
+        if(s.left>0&&now>=s.next){
+            s.left--; s.next+=s.k.gap; this.damageFishingTarget(s.k.dmg);
+            if(fish)this.createParticles(fish.position.x,fish.position.z,'#d8f8ff',s.k.ticks>1?5:30,s.k.ticks>1?4:9);
+            if(s.k.bonus)this.rodCBonusUntil=Date.now()+s.k.bonus;
+        }
+        if(this.rodC===s&&now-s.start>s.k.life)RodC.stop(this);
+    }
+
+    // cá khựng (Huy Huy) và bật khỏi mặt nước (Mặc định)
+    applyRodCToFish(mouth) {
+        const s=this.rodC,fish=this.fishingFishRig&&this.fishingFishRig.root;
+        if(!s||!fish||!mouth)return mouth;
+        const now=Date.now();
+        if(s.stunUntil&&now<s.stunUntil){ if(!s.hold)s.hold={p:fish.position.clone(),m:{x:mouth.x,y:mouth.y,z:mouth.z}}; fish.position.copy(s.hold.p); return s.hold.m; }
+        if(s.type==='default'){ const u=(now-s.start-200)/650; if(u>0&&u<1){const lift=Math.sin(u*Math.PI)*120; fish.position.y+=lift; return {x:mouth.x,y:mouth.y+lift,z:mouth.z};} }
+        return mouth;
+    }
+
+    // vẽ cảnh chính kèm hoạt ảnh mini game và ảo ảnh chiêu C
+    renderGameScene() {
+        renderMiniGames(this, () => renderRodCTrail(this, () => RodC.pose(this, () => this.renderer.render(this.scene, this.camera))));
+    }
+
     handleSkillC() { 
         if ((this.isTinTimeStopped() && !this.isPlayerTinTimeStopActive()) || (this.p.fishmanStunUntil || 0) > Date.now() || (this.tinBossFight && this.tinBossFight.phase !== 'fight')) return;
         if (this.p.isDead) return;
+        const rodSkill = this.p.fishingRodEquipped && RodC.SKILLS[this.p.specialCharacter];
+        if (rodSkill) {
+            const p=this.p,type=p.specialCharacter,k=rodSkill;
+            if((p.fishmanStunUntil||0)>Date.now())return;
+            const state=this.fishingState,now=Date.now();
+            if(!state||state.phase!=='catch'){this.showMsg('🎣 '+k.name+' chỉ dùng được khi cá đã cắn câu!');return;}
+            if(now<(this.rodCReadyAt||0)){this.showMsg('⏳ '+k.name+' đang hồi chiêu: '+Math.ceil((this.rodCReadyAt-now)/1000)+' giây');return;}
+            RodC.stop(this); this.rodCReadyAt=now+k.cd; this.rodCCooldown=k.cd;
+            this.rodC={type,k,state,start:now,left:k.ticks,next:now+k.delay,group:RodC.build(type,this),at:null};
+            this.scene.add(this.rodC.group); p.fishingRodAttackStartedAt=now;
+            if(type==='huy'||type==='kid_em_quan'){
+                const c=this.rodC, fish=this.fishingFishRig&&this.fishingFishRig.root;
+                c.home=this.pRig.root.position.clone();
+                c.heading=fish?Math.atan2(fish.position.x-c.home.x,fish.position.z-c.home.z):(Number(p.facing)||0);
+                if(type==='huy')c.stunUntil=now+3400;          // cá đứng yên tới khi kiếm chém trúng
+            }
+            if(type==='default'){ p.rodCTrailStartedAt=now; p.rodCTrailFacing=Number(p.facing)||0; }
+            this.syncMove(true); this.showMsg('🎣 '+k.name+'!');
+            return;
+        }
         if (this.p.fishingRodEquipped && this.p.specialCharacter === 'tin12345khang') {
             if (!this.fishingState || this.fishingState.phase !== 'catch') {
                 this.showMsg('🎣 Bát Quái Cần C chỉ dùng được khi cá đã cắn câu!');
@@ -9702,7 +10987,7 @@ class Game {
         }
         if(!this.p.equipMythic || this.p.cds.mythicC > 0) return; 
         this.publishSkillCast('C');
-        this.p.cds.mythicC = 12000; this.p.isMythicUltimate = true; this.applyShake(30); this.createParticles(this.p.x, this.p.y, "#a29bfe", 100, 25); 
+        this.p.cds.mythicC = 12000; this.skySwordFx(); this.p.isMythicUltimate = true; this.applyShake(30); this.createParticles(this.p.x, this.p.y, "#a29bfe", 100, 25); 
         let finalDmg = (this.p.swd * 2000) * this.getRaceMults().dmg * (this.p.hakiActive ? 2 : 1);
         this.ents.forEach(e => { if(this.isPlayerDamageableEnemy(e) && this.isSameCombatLayer(e)) { if(Math.hypot(this.p.x-e.x, this.p.y-e.y) < 1500) { this.applyDamage(e, finalDmg); } } }); this.checkPvPHit(1500, finalDmg); this.showMsg("🌟 PHÁN QUYẾT MYTHIC !!!"); setTimeout(() => { this.p.isMythicUltimate = false; }, 800); 
     }
@@ -9744,6 +11029,10 @@ class Game {
         }
         this.p.isAtk = true; 
         const dir = this.getInputDirection();
+        if (this.p.equipElectric) this.electricPunchFx(dir);
+        if (this.p.equipFishman) this.waterPunchFx(dir);
+        if (this.p.equipMythic || this.p.equipFireAnt) this.bladeSparksFx(dir, !!this.p.equipMythic);
+        if (this.p.equipSummonStaff) this.soulOrbFx(dir);
         let vx = dir.x * 15; let vy = dir.y * 15; 
         let color = this.p.equipSummonStaff ? "#d56cff" : (this.p.equipMythic ? "#f1c40f" : (this.p.equipFireAnt ? "#ff4757" : (this.p.equipElectric ? "#f39c12" : "#fff"))); 
         
@@ -11283,6 +12572,7 @@ class Game {
     }
 
     damageFishingTarget(damage=10) {
+        if(Date.now()<(this.rodCBonusUntil||0))damage=Math.round((Number(damage)||0)*1.5);
         const state=this.fishingState;
         if(!state||state.phase!=='catch')return null;
         const duel=this.fishingDuel;
@@ -17322,6 +18612,8 @@ let leafColor = '#2ecc71';
             this.summonMinions.push({ id, rig, hp: minionHp, maxHp: minionHp, damage: minionDamage, side: i ? 1 : -1, nextAttackAt: Date.now() + 400, isSummonRatAlly: true, layerY: summonLayerY, inFishmanShip: !!this.p.inFishmanShip });
         }
         this.p.cds.summonZ = 15000;
+        this.magicCircleFx(this.p.x, this.p.y, 60, 1100);
+        this.summonMinions.forEach(m => this.magicCircleFx(m.rig.root.position.x, m.rig.root.position.z, 42, 1100, true));
         this.p.isSlamming = true;
         setTimeout(() => { this.p.isSlamming = false; }, 380);
         this.createParticles(this.p.x, this.p.y, '#c084fc', 42, 11);
@@ -17506,6 +18798,7 @@ let leafColor = '#2ecc71';
     createSummonSpikeAt(x, z, radius = 165, damageEnemies = true) {
         const now = Date.now();
         const spikeGroup = new THREE.Group();
+        this.magicCircleFx(x, z, radius * 0.95, 1700);
         const stoneMat = new THREE.MeshLambertMaterial({ color: 0x6f527e, emissive: 0x321044 });
         const glowMat = new THREE.MeshBasicMaterial({ color: 0xd56cff, transparent: true, opacity: 0.72 });
         for (let i = 0; i < 9; i++) {
@@ -17514,7 +18807,9 @@ let leafColor = '#2ecc71';
             const h = 95 + (i % 3) * 35;
             const spike = new THREE.Mesh(new THREE.ConeGeometry(18 + (i % 2) * 5, h, 5), stoneMat.clone());
             spike.position.set(Math.cos(a) * ringR, -h * 0.5, Math.sin(a) * ringR);
-            spike.rotation.z = (Math.random() - 0.5) * 0.18;
+            const lean = i === 0 ? 0 : 0.22 + (i % 3) * 0.2;          // càng xa càng ngả ra ngoài
+            spike.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0),
+                new THREE.Vector3(Math.cos(a) * Math.sin(lean), Math.cos(lean), Math.sin(a) * Math.sin(lean)).normalize());
             spikeGroup.add(spike);
         }
         const ring = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.78, 3, 8, 36), glowMat);
@@ -18466,7 +19761,7 @@ let leafColor = '#2ecc71';
             id:'tin-' + (isZ ? 'z-' : 'basic-') + now,
             kind, rig, x, y, dir, target:initialTarget, lockedTargets:[],
             hitsLeft:isZ ? 10 : 1,
-            nextHitAt:now + 80, hitInterval:isZ ? 190 : 170,
+            nextHitAt:now + (isZ ? 80 : 220), hitInterval:isZ ? 190 : 170,
             lastSwingAt:0, hitCount:0, expiresAt:now + (isZ ? 2400 : 800)
         };
         this.tinMeleeSequence = sequence;
@@ -18530,6 +19825,7 @@ let leafColor = '#2ecc71';
             this.checkPvPHit(210, pvpBase + pvpMartialBonus);
             sequence.lastSwingAt = now;
             sequence.hitCount++;
+            if (sequence.kind !== 'z') this.tinHitFx(sequence);   // Z giữ nguyên như bản gốc
             sequence.hitsLeft--;
             sequence.nextHitAt = now + sequence.hitInterval;
         }
@@ -18567,6 +19863,7 @@ let leafColor = '#2ecc71';
         this.timeStopSource = 'player';
         this.p.cds.tinX = 15000;
         this.createTinTimeStopWave(this.p.x, this.p.y);
+        this.tinClockFx();
         this.broadcast({ type:'tin_time_stop', durationMs:duration, source:'Tin12345khang-player', x:this.p.x, z:this.p.y });
         this.updateTinTimeStopUI();
         this.createParticles(this.p.x, this.p.y, '#8be9ff', 42, 16);
@@ -20104,6 +21401,159 @@ let leafColor = '#2ecc71';
         this.showMsg("🔄 Đã tẩy điểm!"); this.updateUI(); this.saveGame(); 
     }
 
+    resetAttackPose(rig) {
+        [rig.armL, rig.armR].forEach(arm => { if (arm) { arm.rotation.order = 'XYZ'; arm.rotation.y = 0; } });
+        if (rig.swordGroup) rig.swordGroup.rotation.x = 0;
+        if (rig.slashTrail) rig.slashTrail.visible = false;
+        if (rig.posed) {                                   // trả các bộ phận đã dời về chỗ cũ
+            rig.posed.forEach(({ part, x, y, z, ry, rx }) => { part.position.set(x, y, z); part.rotation.y = ry; if (rx !== null) part.rotation.x = rx; });
+            rig.posed = null;
+        }
+        if (rig.headParts) {
+            rig.headParts.forEach(({ part, position, quaternion }) => { part.position.copy(position); part.quaternion.copy(quaternion); });
+            rig.headParts = null;
+        }
+        if (!rig.attackSeen) rig.attackStart = null;
+        rig.attackSeen = false;
+    }
+
+    // Đòn thường: lấy đà → ra đòn nhanh → theo đà rồi thu về, cả người cùng chuyển động
+    applyAttackPose(rig, data) {
+        const now = performance.now();
+        rig.attackSeen = true;
+        if (rig.attackStart == null) {
+            if (now - (rig.lastAttackAt || 0) > 900) rig.attackCount = 0;
+            rig.attackStart = now; rig.attackCount = (rig.attackCount || 0) + 1;
+        }
+        rig.lastAttackAt = now;
+        const t = Math.min(1, (now - rig.attackStart) / 250);
+        const smooth = v => { v = Math.max(0, Math.min(1, v)); return v * v * (3 - 2 * v); };
+        const out = v => 1 - Math.pow(1 - Math.max(0, Math.min(1, v)), 3);
+        const mix = (a, b, k) => a + (b - a) * k;
+        const windup = smooth(t / 0.28);                   // kéo tay ra sau
+        const strike = out((t - 0.28) / 0.32);             // bung đòn
+        const back = smooth((t - 0.72) / 0.28);            // thu thế
+        const pose = (ready, hit) => mix(mix(mix(0, ready, windup), hit, strike), 0, back);
+        const bladed = data.equipMythic || data.equipFireAnt || data.equipSummonStaff;
+
+        rig.posed = [];
+        const remember = (part, keepX) => {
+            rig.posed.push({ part, x: part.position.x, y: part.position.y, z: part.position.z, ry: part.rotation.y, rx: keepX ? null : part.rotation.x });
+        };
+        let twist = 0, lean = 0, lead = 1, lift = 0, trail = 'flat';
+
+        if (bladed) {
+            // kiếm: ngang → ngược → hất lên → bổ xuống. Gậy: ngang → ngược
+            const step = (rig.attackCount - 1) % (data.equipSummonStaff ? 2 : 4);
+            rig.armR.rotation.order = 'YXZ';
+            if (step < 2) {
+                const side = step === 0 ? 1 : -1;
+                rig.armR.rotation.x = pose(-1.9, -1.35);
+                rig.armR.rotation.y = pose(-1.65 * side, 1.7 * side);
+                twist = rig.armR.rotation.y * 0.45;
+                lean = pose(-0.3, 1.1);
+                lift = pose(-1.5, -3);
+                lead = side;
+            } else if (step === 2) {                       // CHÉM LÊN: hạ thấp người rồi bật dậy
+                rig.armR.rotation.x = pose(0.75, -2.85);
+                rig.armR.rotation.y = pose(-0.5, 0.35);
+                twist = pose(-0.45, 0.4);
+                lean = pose(1.0, -0.8);
+                lift = pose(-5, 5);
+                trail = 'up';
+            } else {                                       // BỔ XUỐNG: nhón lên rồi dồn lực xuống
+                rig.armR.rotation.x = pose(-3.15, -0.3);
+                twist = pose(0.3, -0.3);
+                lean = pose(-0.9, 1.7);
+                lift = pose(3, -6);
+                lead = -1;
+                trail = 'down';
+            }
+            rig.armL.rotation.x = pose(-0.9, 0.7);         // tay còn lại giữ thăng bằng
+            rig.armL.rotation.z = pose(-0.35, -0.6);
+            if (rig.swordGroup) rig.swordGroup.rotation.x = Math.PI / 2 * (1 - back);
+
+            if (!rig.slashTrail) {
+                if (!this.slashTrailGeometry) this.slashTrailGeometry = new THREE.RingGeometry(26, 68, 24, 1, Math.PI / 2 - 1.3, 2.6);
+                rig.slashTrail = new THREE.Mesh(this.slashTrailGeometry, new THREE.MeshBasicMaterial({ transparent: true, side: THREE.DoubleSide, depthWrite: false }));
+                rig.slashTrail.position.y = 26;
+                rig.root.add(rig.slashTrail);
+            }
+            // vệt ngang, vệt từ dưới lên, hoặc vệt từ trên xuống
+            if (trail === 'flat') rig.slashTrail.rotation.set(Math.PI / 2, 0, 0);
+            else rig.slashTrail.rotation.set(0, -Math.PI / 2, trail === 'up' ? -Math.PI / 2 - 0.5 + 0.9 * strike : -Math.PI / 2 + 0.5 - 0.9 * strike);
+            rig.slashTrail.visible = t > 0.34;
+            rig.slashTrail.material.color.set(data.equipSummonStaff ? '#c97bff' : (data.equipMythic ? '#ffe27a' : '#ff6b4a'));
+            rig.slashTrail.material.opacity = 0.8 * (1 - smooth((t - 0.45) / 0.55));
+        } else {
+            // đấm: thẳng phải → thẳng trái → MÓC LÊN
+            const step = (rig.attackCount - 1) % 3;
+            const right = step !== 1;
+            const arm = right ? rig.armR : rig.armL, other = right ? rig.armL : rig.armR;
+            const side = right ? 1 : -1;
+            if (step < 2) {
+                arm.rotation.x = pose(0.95, -1.62);        // co ra sau rồi đấm thẳng
+                arm.rotation.z = pose(0.4 * side, -0.14 * side);
+                other.rotation.x = pose(-1.35, -0.25);     // tay kia thủ rồi giật về
+                other.rotation.z = pose(0.2 * side, -0.35 * side);
+                twist = pose(0.55 * side, -0.68 * side);
+                lean = pose(-0.4, 1.35);
+                lift = pose(-1, -2.5);
+            } else {
+                arm.rotation.x = pose(0.6, -2.7);          // hạ gối rồi móc từ dưới lên
+                arm.rotation.z = pose(0.3 * side, -0.35 * side);
+                other.rotation.x = pose(-1.4, 0.3);
+                twist = pose(0.6 * side, -0.55 * side);
+                lean = pose(1.1, -0.9);
+                lift = pose(-6, 6);
+            }
+            lead = -side;
+        }
+
+        // xoay tay quanh VAI (khối tay gốc xoay quanh giữa nên trông như cây gậy)
+        const push = lean * 4.5;
+        [[rig.armL, -14], [rig.armR, 14]].forEach(([arm, sx]) => {
+            remember(arm, true);
+            arm.rotation.y += twist;
+            if (arm.rotation.order !== 'YXZ') { const x = arm.rotation.x, z = arm.rotation.z, y = arm.rotation.y; arm.rotation.order = 'YXZ'; arm.rotation.set(x, y, z); }
+            const hang = new THREE.Vector3(0, -12, 0).applyEuler(arm.rotation);
+            arm.position.set(sx * Math.cos(twist) + hang.x, 35 + lift - Math.abs(lean) * 1.5 + hang.y, -sx * Math.sin(twist) + push + hang.z);
+        });
+        [rig.body, rig.coat].forEach(part => {
+            if (!part) return;
+            remember(part);
+            part.rotation.y = twist;
+            part.rotation.x = lean * 0.17;
+            part.position.z += push * 0.7;
+            part.position.y += lift;
+        });
+        // đầu, tóc, mắt, mặt và phụ kiện trên đầu đi cùng nhau
+        const headTurn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), twist * 0.3);
+        rig.headParts = [];
+        rig.root.children.forEach(part => {
+            const onHead = part === rig.head || part === rig.hairGroup || (part.isMesh && part.position.y > 36);
+            if (!onHead || part === rig.armL || part === rig.armR || part === rig.body || part === rig.coat || part === rig.slashTrail) return;
+            rig.headParts.push({ part, position: part.position.clone(), quaternion: part.quaternion.clone() });
+            part.position.applyQuaternion(headTurn);
+            part.quaternion.premultiply(headTurn);
+            part.position.z += push;
+            part.position.y += lift - Math.abs(lean);
+        });
+
+        // bước chân khi đứng yên
+        if (!data.isMoving) {
+            const stride = pose(0.15, 0.55) * lead;
+            [[rig.legL, rig.bootL, -5, -1], [rig.legR, rig.bootR, 5, 1]].forEach(([leg, boot, hx, s]) => {
+                if (!leg) return;
+                const angle = -stride * s;
+                remember(leg);
+                leg.rotation.x = angle;
+                leg.position.set(hx, 14 - 7 * Math.cos(angle), -7 * Math.sin(angle));
+                if (boot) { remember(boot); boot.rotation.x = angle; boot.position.set(hx, 14 - 11 * Math.cos(angle), -11 * Math.sin(angle) + 1); }
+            });
+        }
+    }
+
     updateCharacterRig(rig, data) {
         rig.bodyMat.color.set(data.color);
         if (data.race) this.applyRaceAppearance(rig, data.race);
@@ -20164,6 +21614,7 @@ let leafColor = '#2ecc71';
 
         if (rig.armL) rig.armL.rotation.z = 0;
         if (rig.armR) rig.armR.rotation.z = 0;
+        this.resetAttackPose(rig);
 
         this.updateFishingRodLamCVisuals(rig, data, Date.now());
         const lamCVisual = this.getFishingRodLamCVisualState(
@@ -20373,6 +21824,10 @@ let leafColor = '#2ecc71';
         } else if (data.isSlamming) {
             rig.armL.rotation.x = -Math.PI * 0.75;
             rig.armR.rotation.x = -Math.PI * 0.75;
+        } else if (data.isAtk && data.equipTin && rig === this.pRig && this.tinMeleeSequence && this.tinMeleeSequence.kind === 'basic') {
+            // Võ Tin đánh thường: linh thể đánh thay, nhân vật không vung tay
+        } else if (data.isAtk && !data.isShooting && !data.equipTin) {
+            this.applyAttackPose(rig, data);
         } else if (data.isShooting || data.isAtk) {
             rig.armR.rotation.x = -Math.PI * 0.55;
             rig.armL.rotation.x = data.isShooting ? -Math.PI * 0.55 : 0;
@@ -20543,7 +21998,7 @@ let leafColor = '#2ecc71';
                 this.pRig.headMat.emissive.set(fishmanGlow ? '#20cfff' : '#000000');
                 this.pRig.headMat.emissiveIntensity = fishmanGlow ? 0.65 : 0;
             }
-            const fishingTargetWorld = this.updateFishingFishVisual(Date.now());
+            const fishingTargetWorld = this.applyRodCToFish(this.updateFishingFishVisual(Date.now()));
             this.updateRemoteFishingFishVisuals(Date.now());
             if (this.fishingState && Date.now() - (this.lastFishingUiTickAt || 0) > 110) { this.lastFishingUiTickAt = Date.now(); this.updateFishingUI(); }
             this.updateCharacterRig(this.pRig, {
@@ -21004,7 +22459,7 @@ let leafColor = '#2ecc71';
         }
         this.updateFPSMeter();
         if (this.rescueDuoFight && this.rescueDuoFight.active && (this.rescueDuoFight.phase === 'meteor-cutscene' || this.rescueDuoFight.phase === 'falling-cutscene')) this.applyRescueFinaleCamera(Date.now());
-        this.renderer.render(this.scene, this.camera);
+        this.renderGameScene();
         this.drawMap();
     }
 
@@ -21063,7 +22518,7 @@ let leafColor = '#2ecc71';
         this.loopDebt = Math.min((this.loopDebt || 0) + elapsed, STEP * 5);   // chặn bù dồn sau khi treo tab
         let steps = 0;
         while (this.loopDebt >= STEP - 1 && this.isRunning) {                 // trừ 1ms để màn 60Hz không bị hụt nhịp
-            if (this.introCinematic) this.updateIntroCinematic(); else this.update();
+            if (this.introCinematic) this.updateIntroCinematic(); else { this.update(); this.updateRodC(); }
             this.loopDebt -= STEP;
             steps++;
         }
@@ -23182,6 +24637,10 @@ Game.prototype.setLanguage = function(language) {
 
   // Xóa toàn bộ trạng thái khóa điều khiển do mini game/hoạt ảnh câu cá để lại.
   Game.prototype.unlockKidFishingPlayerControls=function(){
+    if(this.pRig){if(this.fishingRodXState&&this.endFishingRodTinXSpin)this.endFishingRodTinXSpin(this.pRig);if(this.pRig.tinFishingCSpinPivot&&this.pRig.tinFishingCSpinPivot.userData.tinFishingCActive&&this.endFishingRodTinCSpin)this.endFishingRodTinCSpin(this.pRig);}
+    if(this.disposeFishingRodXAfterimages)this.disposeFishingRodXAfterimages();
+    if(this.p){const p=this.p;p.fishingRodXStartedAt=0;p.fishingRodXFlightHeight=0;p.fishingRodChuotCStartedAt=0;p.fishingRodChuotCFlightHeight=0;p.lamBeoHopY=0;p.fireFruitFlightHeight=0;p.buildingHeight=0;}
+    this.longKnockback=null;
     this.dialogueLocked=false;
     this.fishingState=null;this.fishingDuel=null;this.fishingDuelInvite=null;this.fishingCatchAnimation=null;
     this.fishingRodTinCState=null;this.fishingRodChuotCState=null;this.fishingRodLamCState=null;
@@ -23417,8 +24876,8 @@ Game.prototype.setLanguage = function(language) {
           const enter=smooth((elapsed-1650)/1900);
           c.tinRig.root.position.x+=(c.portalX-c.tinRig.root.position.x)*Math.min(1,enter*.18);
           c.tinRig.root.position.z+=(c.portalZ-c.tinRig.root.position.z)*Math.min(1,enter*.18);
-          c.tinRig.root.position.y=enter*80;
-          c.tinRig.root.scale.setScalar(1.12*(1-enter));
+          c.tinRig.root.position.y=0;
+          c.tinRig.root.scale.setScalar(1.12*(1-smooth((enter-.75)/.25)));
         }
         if(c.lamRig&&c.lamRig.root){
           const lamEnter=smooth((elapsed-900)/2650);
@@ -23427,8 +24886,8 @@ Game.prototype.setLanguage = function(language) {
           c.lamRig.root.rotation.y+=angleDiff(facePortal,c.lamRig.root.rotation.y)*Math.min(1,lamTurn*.2);
           c.lamRig.root.position.x+=(c.portalX-c.lamRig.root.position.x)*Math.min(1,lamEnter*.2);
           c.lamRig.root.position.z+=(c.portalZ-c.lamRig.root.position.z)*Math.min(1,lamEnter*.2);
-          c.lamRig.root.position.y=lamEnter*80;
-          c.lamRig.root.scale.setScalar(1.12*(1-lamEnter));
+          c.lamRig.root.position.y=0;
+          c.lamRig.root.scale.setScalar(1.12*(1-smooth((lamEnter-.75)/.25)));
         }
       }
     }
@@ -23475,6 +24934,7 @@ Game.prototype.setLanguage = function(language) {
       if(c.phase==='cinematic'||c.phase==='outro'||c.phase==='lost'){this.dialogueLocked=true;this.p.isMoving=false;}
     }
     const result=oldUpdate.apply(this,arguments);
+    if(c&&c.active){const cBtn=document.getElementById('skill-c-btn');if(cBtn&&cBtn.style.display!=='flex')cBtn.style.display='flex';}
     if(c&&c.active){
       const margin=72;this.p.x=clamp(this.p.x,CITY_ISLAND.x+margin,CITY_ISLAND.x+CITY_ISLAND.w-margin);this.p.y=clamp(this.p.y,CITY_ISLAND.y+margin,CITY_ISLAND.y+CITY_ISLAND.h-margin);
       this.p.inFishmanShip=false;this.p.isDrivingBoat=false;this.p.isAtSea=false;this.p.seaUnderIsland=false;this.p.seaDepth=0;this.p.isDiving=false;this.p.seaEntryStartedAt=0;
@@ -23488,7 +24948,7 @@ Game.prototype.setLanguage = function(language) {
     if(c&&c.active)this.updateKidFishingVisuals(now);
     const result=oldDraw.apply(this,arguments);
     if(c&&c.active&&(c.phase==='cinematic'||c.phase==='outro')){
-      if(this.setKidFishingCamera(now))this.renderer.render(this.scene,this.camera);
+      if(this.setKidFishingCamera(now))this.renderGameScene();
     }
     return result;
   };
@@ -23496,7 +24956,7 @@ Game.prototype.setLanguage = function(language) {
   Game.prototype.damageFishingTarget=function(damage){
     const c=this.kidFishingChallenge;
     if(c&&c.active&&c.phase==='duel'){
-      const amount=Math.max(0,Number(damage)||0);if(amount<=0)return this.fishingState?this.fishingState.hp:null;
+      const amount=Math.max(0,Number(damage)||0)*(Date.now()<(this.rodCBonusUntil||0)?1.5:1);if(amount<=0)return this.fishingState?this.fishingState.hp:null;
       c.playerDamage+=amount;c.lastPlayerHitAt=Date.now();this.updateKidFishingHud();
       if(this.pRig&&this.pRig.effectRing){this.pRig.effectRing.visible=true;this.pRig.effectRing.material.color.set('#45ddff');}
       return this.fishingState?this.fishingState.hp:4000;
@@ -24597,7 +26057,7 @@ Game.prototype.updateFishingRodLongC = function(now=Date.now()) {
   Game.prototype.draw=function(){
     const result=previousDraw.apply(this,arguments);
     if(this.kidIslandRescue&&this.setKidIslandRescueCamera(Date.now())){
-      this.renderer.render(this.scene,this.camera);
+      this.renderGameScene();
     }
     return result;
   };
@@ -27795,36 +29255,6 @@ Game.prototype.updateFishingRodLongC = function(now=Date.now()) {
   const G = new Game();
 window.G = G;
 G.initLanguageSystem();
-</script>
-<script>
-/* ===== MỤC 7: giải phóng geometry / material / texture của vật thể đã gỡ ===== */
-(function installMemorySweep(){
-  const pending = new Set();
-  const originalRemove = THREE.Object3D.prototype.remove;
-  THREE.Object3D.prototype.remove = function(...objects){
-    objects.forEach(o => { if (o && o.parent === this) pending.add(o); });
-    return originalRemove.apply(this, objects);
-  };
-
-  const collect = (root, out) => root.traverse(o => {
-    if (o.geometry) out.add(o.geometry);
-    [].concat(o.material || []).forEach(m => {
-      out.add(m);
-      Object.values(m).forEach(v => { if (v && v.isTexture) out.add(v); });
-    });
-  });
-
-  function sweep(){
-    if (!pending.size || !G.scene) return;
-    const dead = new Set(), live = new Set();
-    pending.forEach(o => { if (!o.parent) collect(o, dead); });  // đã gắn lại thì bỏ qua
-    pending.clear();
-    collect(G.scene, live);                                      // đang dùng thì giữ lại
-    dead.forEach(r => { if (!live.has(r)) r.dispose(); });
-    // Vật bị ẩn tạm rồi gắn lại vẫn hiển thị: three.js tự nạp lại lên GPU.
-  }
-  setInterval(sweep, 3000);
-})();
 </script>
 </body>
 </html>
