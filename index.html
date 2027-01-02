@@ -1997,9 +1997,8 @@ wrap('update',function(old,...a){
     if(now>=b.next){b.next=now+500;this.applyDamage(b.e,b.d);this.createParticles(mid(b.e).x,mid(b.e).y,'#35c8ff',6,5);}}
   const act=on(this),bar=document.getElementById('kitsune-bar'),v=document.getElementById('skill-v-btn');
   bar.style.display=act?'block':'none';v.style.display=act?'flex':'none';
-  {const b=document.getElementById('kitsune-ride'),near=K.ride||Object.values(this.others).some(o=>o.kitsune&&o.kitsune.form&&Math.hypot(o.x-this.p.x,o.y-this.p.y)<180);
-    if(this.p.ridingFox!==!!K.ride){this.p.ridingFox=!!K.ride;this.updateDashButton();}
-    b.style.display=!K.form&&!this.p.isDead&&near?'block':'none';const t=K.ride?'🦊 Xuống cáo (Q)':'🦊 Ngồi lên cáo (G)';if(b.textContent!==t)b.textContent=t;}
+  if(this.p.ridingFox!==!!K.ride){this.p.ridingFox=!!K.ride;this.updateDashButton();}
+  this.placeRideButton(!K.form&&!K.ride&&!this.p.isDead);
   if(act){const full=K.form||K.meter>=300;
     bar.querySelector('b').textContent=tails()+' Tail';
     bar.querySelector('i').style.width=(full?100:K.meter%100)+'%';
@@ -2936,6 +2935,9 @@ const GO_SECURITY_SAVE_V3 = (() => {
             safe.race = typeof data.race === 'string' ? data.race.slice(0,40) : 'human';
             safe.specialCharacter = ['default','long','huy','lam','chuot','kiet','tin12345khang','gia_beo','kid_em_quan'].includes(data.specialCharacter) ? data.specialCharacter : 'default';
             safe.color = typeof data.color === 'string' && /^#[0-9a-f]{3,8}$/i.test(data.color) ? data.color : '#bdc3c7';
+            const sea = data.serpent, hit = data.serpentHit;
+            safe.serpent = sea && typeof sea.id === 'string' && validCoordinate(sea.x) && validCoordinate(sea.y) ? { id: sea.id.slice(0, 60), x: Number(sea.x), y: Number(sea.y), hp: clampNumber(sea.hp, 0, 2000) || 0, sink: !!sea.sink, next: clampNumber(sea.next, 0, 15000) || 0 } : null;
+            safe.serpentHit = hit && typeof hit.id === 'string' ? { id: hit.id.slice(0, 60), n: clampNumber(hit.n, 0, 1000) || 0 } : null;
             return safe;
         }
 
@@ -6074,7 +6076,7 @@ class Game {
             fishWorld = {x:mouth.x,y:mouth.y,z:mouth.z};
         }
         const snapshot = [
-            JSON.stringify(window.kitsuneState(this)),
+            JSON.stringify(window.kitsuneState(this)), JSON.stringify([this.serpentNet(), this.serpentHitNet()]),
             Math.round(this.p.x * 2) / 2, Math.round(this.p.y * 2) / 2,
             Math.round((Number(this.p.facing) || 0) * 1000) / 1000,
             Math.round(this.p.hp), Math.round(this.p.maxHp), this.p.isDead ? 1 : 0,
@@ -6113,7 +6115,7 @@ class Game {
         this.moveSequence = (this.moveSequence || 0) + 1;
         this.broadcast({
             type: 'move', id: this.p.id, seq: this.moveSequence, sentAt: now,
-            kitsune: window.kitsuneState(this),
+            kitsune: window.kitsuneState(this), serpent: this.serpentNet(), serpentHit: this.serpentHitNet(),
             x: this.p.x, y: this.p.y, buildingHeight: this.p.buildingHeight || 0,
             facing: this.p.facing, race: this.p.race,
             isMoving: !!this.p.isMoving, isAtk: !!this.p.isAtk,
@@ -12034,14 +12036,77 @@ class Game {
         const s = this.seaSerpent, now = Date.now();
         if (!s || s.state !== 'fight' || now < s.nextHit) return;
         s.nextHit = now + 110;
+        s.myHits = (s.myHits || 0) + 1;
+        if (s.owner) { s.entity.hp = Math.max(1, s.entity.hp - 20); this.createParticles(s.entity.x, s.entity.y, '#ff4d5e', 14, 10); return; }
         s.entity.hp = Math.max(0, s.entity.hp - 20);
         this.createParticles(s.entity.x, s.entity.y, '#ff4d5e', 14, 10);
-        if (s.entity.hp > 0) return;
-        s.state = 'sink'; s.since = now;
+        if (s.entity.hp <= 0) this.defeatSeaSerpent();
+    }
+
+    defeatSeaSerpent() {
+        const s = this.seaSerpent;
+        s.state = 'sink'; s.since = Date.now();
+        if (!s.myHits) return;                                   // ai có đánh trúng mới được thưởng
         const reward = 5 + Math.floor(Math.random() * 11);
         this.p.shells = (Number(this.p.shells) || 0) + reward;
         this.showMsg('🏆 Đã hạ Thủy Quái! Nhận ' + reward + ' 🐚');
         this.updateUI(); this.saveGame();
+    }
+
+    serpentNet() {
+        const s = this.seaSerpent;
+        if (!s || s.owner) return null;
+        return { id: s.entity.id, x: Math.round(s.entity.x), y: Math.round(s.entity.y), hp: s.entity.hp, sink: s.state === 'sink', next: Math.max(0, Math.round((s.nextSpit - Date.now()) / 500) * 500) };
+    }
+
+    serpentHitNet() {
+        const s = this.seaSerpent;
+        return s && s.owner && s.myHits ? { id: s.entity.id, n: s.myHits } : null;
+    }
+
+    // Đồng bộ: người gặp thủy quái giữ máu, người khác gửi số đòn đã trúng
+    syncSeaSerpent() {
+        const now = Date.now(), p = this.p, others = this.others || {};
+        let s = this.seaSerpent;
+        if (!s) {
+            const owner = Object.keys(others).find(id => { const o = others[id].serpent; return o && !o.sink && o.hp > 0 && !p.isDead && Math.hypot(o.x - p.x, o.y - p.y) < 1500; });
+            if (!owner) return;
+            const o = others[owner].serpent;
+            this.spawnSeaSerpent(o.x, o.y);
+            s = this.seaSerpent; s.owner = owner; s.entity.id = o.id;
+        }
+        if (s.owner) {
+            const o = others[s.owner] && others[s.owner].serpent;
+            if (s.state === 'sink') return;
+            if (!o || o.id !== s.entity.id) { s.state = 'sink'; s.since = now; return; }
+            s.entity.hp = o.hp;
+            if (o.next > (s.lastNext === undefined ? o.next : s.lastNext) + 5000) s.nextSpit = now;   // chủ vừa dùng chiêu
+            else if (!s.castAt && s.nextSpit > now) s.nextSpit = now + Math.max(o.next, 600);
+            s.lastNext = o.next;
+            if (o.hp <= 0) this.defeatSeaSerpent();
+            else if (o.sink) { s.state = 'sink'; s.since = now; }
+            return;
+        }
+        const seen = s.seen || (s.seen = {});
+        Object.keys(others).forEach(id => {
+            const hit = others[id].serpentHit;
+            if (!hit || hit.id !== s.entity.id || s.state !== 'fight') return;
+            const add = hit.n - (seen[id] || 0);
+            if (add > 0) { seen[id] = hit.n; s.entity.hp = Math.max(0, s.entity.hp - add * 20); }
+        });
+        if (s.state === 'fight' && s.entity.hp <= 0) this.defeatSeaSerpent();
+        if (now - (s.syncAt || 0) > 250) { s.syncAt = now; this.syncMove(true); }
+    }
+
+    placeRideButton(canRide) {
+        const b = document.getElementById('kitsune-ride');
+        const o = canRide && Object.values(this.others || {}).find(v => v.kitsune && v.kitsune.form && Math.hypot(v.x - this.p.x, v.y - this.p.y) < 180);
+        const pos = o && new THREE.Vector3(o.x, this.getFireFruitFloorY() + (o.buildingHeight || 0) + 175, o.y).project(this.camera);
+        if (!pos || pos.z > 1) { b.style.display = 'none'; return; }
+        const box = this.renderer.domElement.getBoundingClientRect();
+        Object.assign(b.style, { display: 'block', bottom: 'auto', transform: 'translate(-50%,-100%)',
+            left: box.left + (pos.x + 1) / 2 * box.width + 'px', top: box.top + (1 - pos.y) / 2 * box.height + 'px' });
+        if (b.textContent !== '🦊 Ngồi') b.textContent = '🦊 Ngồi';
     }
 
     removeSeaSerpent() {
@@ -12059,8 +12124,11 @@ class Game {
     updateSeaSerpent() {
         const p = this.p;
         if (!p || !this.scene) return;
-        const now = Date.now(), s = this.seaSerpent, last = this.seaLastPos;
+        const now = Date.now(), last = this.seaLastPos;
+        let s = this.seaSerpent;
         this.seaLastPos = { x: p.x, y: p.y };
+        this.syncSeaSerpent();
+        s = this.seaSerpent;
         if (!s) {
             if (!p.isDrivingBoat || p.isDead || !last) return;
             const moved = Math.hypot(p.x - last.x, p.y - last.y);
@@ -12072,7 +12140,8 @@ class Game {
             return;
         }
         const e = s.entity, dist = Math.hypot(p.x - e.x, p.y - e.y), t = (now - s.since) / 1800;
-        if (s.state !== 'sink' && (dist > 1500 || p.isDead)) { s.state = 'sink'; s.since = now; this.showMsg('🌊 Thủy Quái đã lặn mất.'); return; }
+        const helpers = !s.owner && Object.values(this.others || {}).some(o => o.serpentHit && o.serpentHit.id === e.id && Math.hypot(o.x - e.x, o.y - e.y) < 1500);
+        if (s.state !== 'sink' && !helpers && (dist > 1500 || p.isDead)) { s.state = 'sink'; s.since = now; this.showMsg('🌊 Thủy Quái đã lặn mất.'); return; }
         if (!this.ents.includes(e) && s.state === 'fight') this.ents.push(e);
         s.swirls[0].rotation.z += .02; s.swirls[1].rotation.z -= .035;
         s.foam.scale.setScalar(1 + Math.sin(now * .006) * .07);
@@ -12129,7 +12198,7 @@ class Game {
         });
         if (q >= 1 && !s.struck) {
             s.struck = true;
-            if (!p.isInvincible && !this.isHighInAir()) {
+            if (!p.isDead && dist < 1500 && !p.isInvincible && !this.isHighInAir()) {
                 p.hp = Math.max(0, p.hp - p.maxHp * .05);
                 const away = Math.atan2(p.x - e.x, p.y - e.y), kx = Math.sin(away) * 90, kz = Math.cos(away) * 90;
                 if (p.isDrivingBoat) this.movePlayerBoat(kx, kz); else this.movePlayerWithCityCollision(kx, kz);
@@ -16176,7 +16245,7 @@ class Game {
             : Math.atan2(moveDir.x, moveDir.y);
     }
 
-    isPlayerAtSea(...args) { return this.withFruits('isPlayerAtSea', (...x) => this.isPlayerAtSeaBase(...x), ...args); }
+    isPlayerAtSea(...args) { if (!args.length && this.p.ridingFox) return false; return this.withFruits('isPlayerAtSea', (...x) => this.isPlayerAtSeaBase(...x), ...args); }
 
     isPlayerAtSeaBase(x = this.p.x, z = this.p.y) {
          
@@ -18365,7 +18434,7 @@ let leafColor = '#2ecc71';
         const left = Math.max(0, (Number(this.dashCooldownUntil) - Date.now()) / 1000);
         if (this.p.ridingFox) {
             btn.title = 'Nhấn Q hoặc nút này để xuống cáo';
-            btn.textContent = 'XUỐNG CÁO Q';
+            btn.textContent = 'ĐI XUỐNG Q';
             btn.style.opacity = '1';
             return;
         }
