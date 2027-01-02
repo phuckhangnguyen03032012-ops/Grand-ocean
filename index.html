@@ -751,7 +751,7 @@
 /* trái cây: bay/bơi theo hướng nhìn, cỡ cụm nút */
 #btn-dive,#sea-depth-controls,#underwater-hint{display:none!important}
 .action-area{transform:scale(.85)!important;transform-origin:bottom right;gap:6px!important}
-#kitsune-ride { display:none; position:fixed; top:35%; right:10px; z-index:50; padding:8px; background:#0b4f8a; color:#fff; border:1px solid #48d7ff; border-radius:8px; }
+#kitsune-ride { display:none; position:fixed; left:50%; bottom:170px; transform:translateX(-50%); z-index:8000; padding:12px 22px; font-weight:800; font-size:15px; white-space:nowrap; background:#0b4f8a; color:#fff; border:2px solid #48d7ff; border-radius:24px; box-shadow:0 0 14px rgba(72,215,255,.6); }
 #fruit-shop-list { max-height:52vh; overflow-y:scroll; padding-right:6px; margin-bottom:8px; scrollbar-width:auto; scrollbar-color:#b98cff #241a33; touch-action:pan-y; }
 #fruit-shop-list::-webkit-scrollbar { width:12px; } #fruit-shop-list::-webkit-scrollbar-track { background:#241a33; border-radius:6px; } #fruit-shop-list::-webkit-scrollbar-thumb { background:#b98cff; border-radius:6px; }
 .fruit-row { display:flex; gap:10px; margin:0 0 8px; padding:8px; border:2px solid; border-radius:10px; background:rgba(0,0,0,.3); color:#eee; font-size:12px; text-align:left; }
@@ -1025,7 +1025,7 @@
         <div id="mp-panel">
             <div style="font-size: 11px; margin-bottom: 5px;">Mã của bạn: <b id="my-peer-id" style="color:var(--gold); font-size: 16px;">....</b></div>
             <hr>
-            <input id="join-id" class="mp-input" placeholder="Nhập mã phòng (4–12 chữ số)..." inputmode="numeric" maxlength="12">
+            <input id="join-id" class="mp-input" placeholder="Nhập mã phòng (6 chữ số)..." inputmode="numeric" maxlength="6">
             <button class="mp-btn" style="width:100%" onclick="G.joinFriend()">KẾT NỐI</button>
             <div id="mp-room-info" style="font-size:11px; margin-top:8px; color:#2ecc71; border-top:1px solid #444; padding-top:6px;">
                 Vai trò: <b>Chủ phòng (Đồng bộ quái)</b><br>Trong phòng: <b id="mp-player-count">1</b> người
@@ -1913,7 +1913,7 @@ function dress(g,rig,store,form,n,moving){
   if(store.kind!==kind){
     if(store.mesh){rig.root.remove(store.mesh);free(g,store.mesh);store.mesh=null;}
     if(store.hidden){store.hidden.forEach(c=>c.visible=true);store.hidden=null;}
-    if(kind){store.mesh=kind==='fox'?makeFox():makeHuman();rig.root.add(store.mesh);}
+    if(kind){store.mesh=kind==='fox'?makeFox():makeHuman();store.mesh.userData.noFx=true;rig.root.add(store.mesh);}
     store.kind=kind;
   }
   if(store.mesh)animate(store.mesh,n,Date.now());
@@ -1967,7 +1967,7 @@ function ride(g){
   if(K.ride){K.ride=null;g.p.buildingHeight=0;return g.showMsg('🦊 Đã xuống lưng.');}
   if(K.form)return;
   const id=Object.keys(g.others).find(i=>{const o=g.others[i];return o.kitsune&&o.kitsune.form&&Math.hypot(o.x-g.p.x,o.y-g.p.y)<180;});
-  if(id){K.ride=id;g.showMsg('🦊 Đã leo lên lưng. Bấm G để xuống.');}else g.showMsg('Không có hồ ly nào ở gần.');
+  if(id){K.ride=id;g.showMsg('🦊 Đã leo lên lưng. Bấm Q để xuống.');}else g.showMsg('Không có hồ ly nào ở gần.');
 }
 wrap('update',function(old,...a){
   const p=this.p,now=Date.now(),dt=Math.min(100,now-K.last);K.last=now;
@@ -1997,7 +1997,9 @@ wrap('update',function(old,...a){
     if(now>=b.next){b.next=now+500;this.applyDamage(b.e,b.d);this.createParticles(mid(b.e).x,mid(b.e).y,'#35c8ff',6,5);}}
   const act=on(this),bar=document.getElementById('kitsune-bar'),v=document.getElementById('skill-v-btn');
   bar.style.display=act?'block':'none';v.style.display=act?'flex':'none';
-  document.getElementById('kitsune-ride').style.display=!K.form&&(K.ride||Object.values(this.others).some(o=>o.kitsune&&o.kitsune.form))?'block':'none';
+  {const b=document.getElementById('kitsune-ride'),near=K.ride||Object.values(this.others).some(o=>o.kitsune&&o.kitsune.form&&Math.hypot(o.x-this.p.x,o.y-this.p.y)<180);
+    if(this.p.ridingFox!==!!K.ride){this.p.ridingFox=!!K.ride;this.updateDashButton();}
+    b.style.display=!K.form&&!this.p.isDead&&near?'block':'none';const t=K.ride?'🦊 Xuống cáo (Q)':'🦊 Ngồi lên cáo (G)';if(b.textContent!==t)b.textContent=t;}
   if(act){const full=K.form||K.meter>=300;
     bar.querySelector('b').textContent=tails()+' Tail';
     bar.querySelector('i').style.width=(full?100:K.meter%100)+'%';
@@ -2876,7 +2878,7 @@ const GO_SECURITY_SAVE_V3 = (() => {
         if (data.type === 'move') {
             if (data.id !== senderId || !validCoordinate(data.x) || !validCoordinate(data.y)) return null;
             const maxHp = Number(data.maxHp), hp = Number(data.hp);
-            if (!Number.isFinite(maxHp) || maxHp <= 0 || maxHp > 1e9 || !Number.isFinite(hp) || hp < 0 || hp > maxHp) return null;
+            if (!Number.isFinite(maxHp) || maxHp <= 0 || maxHp > 1e21 || !Number.isFinite(hp) || hp < 0 || hp > maxHp) return null;
             const safe = {
                 type:'move', id:senderId, seq:clampNumber(data.seq,0,Number.MAX_SAFE_INTEGER,true) || 0,
                 x:Number(data.x), y:Number(data.y), hp, maxHp,
@@ -3126,6 +3128,295 @@ const GO_SECURITY_SAVE_V3 = (() => {
 
     return { save, getBestLocalPayload, recoverBeforeStart, guardNetworkPacket };
 })();
+
+// ===== Cho người khác thấy hiệu ứng chiêu: gửi hình khối hiệu ứng của mình, máy bạn bè dựng lại =====
+const remoteFx = new Map();                       // "người:mã" -> { mesh, at }
+
+function fxGeo(g) {
+    const type = String(g.type).replace('Buffer', ''), p = g.parameters;
+    if (p && /^(Box|Sphere|Cylinder|Cone|Torus|Ring|Circle|Plane|Icosahedron|Octahedron|Dodecahedron|Tetrahedron)Geometry$/.test(type))
+    {
+        const name = type === 'ConeGeometry' ? 'CylinderGeometry' : type, args = Object.values(p);
+        // hình đã bị xoay / dời (vòng phép nằm ngang, cột cổng...) thì tham số không đủ, phải gửi từng đỉnh
+        const plain = new THREE[name](...args);
+        g.computeBoundingBox(); plain.computeBoundingBox();
+        const same = g.boundingBox.min.distanceTo(plain.boundingBox.min) < .01 && g.boundingBox.max.distanceTo(plain.boundingBox.max) < .01;
+        plain.dispose();
+        if (same) return [name, args];
+    }
+    const pos = g.attributes && g.attributes.position;
+    if (!pos || pos.count > 1500) return null;
+    return ['raw', Array.from(pos.array, v => Math.round(v * 10) / 10), g.index ? Array.from(g.index.array) : null];
+}
+
+function installFxSync(G) {
+    const sent = new Set();
+    let until = 0, peers = '', base = null, tick = 0;
+    const seen = new WeakMap();                              // vật -> lúc bắt đầu hiện ra
+    G.fxAdd = G.scene.add.bind(G.scene);
+    const isShape = o => (o.isMesh || o.isLine || o.isPoints) && !o.isInstancedMesh && !o.isSkinnedMesh;
+    const begin = ms => {                                    // chụp lại những gì đang có TRƯỚC khi ra chiêu
+        const now = Date.now();
+        if (now > until) { base = new Set(); G.scene.traverseVisible(o => base.add(o)); }
+        until = Math.max(until, now + ms);
+    };
+    ['handleAttack', 'handleSkillZ', 'handleSkillX', 'handleSkillC', 'kitsuneV', 'toggleFireFruitFlight', 'dash',
+        'createSummonSpikeAt', 'magicCircleFx', 'electricFx'].forEach(name => {
+        const old = G[name];
+        if (typeof old !== 'function') return;
+        G[name] = function (...args) { begin(name === 'kitsuneV' ? 20000 : 6000); return old.apply(this, args); };
+    });
+    if (typeof window !== 'undefined') {                     // phòng chiêu được gọi thẳng từ phím / nút bấm
+        window.addEventListener('keydown', e => { if (/^[jzxcvfq]$/i.test(e.key)) begin(6000); }, true);
+        window.addEventListener('pointerdown', e => { if (e.target && e.target.tagName !== 'CANVAS') begin(6000); }, true);
+    }
+    setInterval(() => {
+        const now = Date.now();
+        remoteFx.forEach((f, key) => { if (now - f.at > 600) dropFx(G, key); });
+        if (!G.conns || !G.conns.length) { tick += 2; return; }
+        const roster = G.conns.map(c => c.peer).join();
+        if (roster !== peers) { peers = roster; sent.clear(); }          // có người mới thì gửi lại hình dạng
+        const skip = new Set();                              // không gửi quái, người khác, hiệu ứng của người khác
+        Object.values(G.otherMeshes || {}).forEach(r => skip.add(r.root));
+        (G.ents || []).forEach(e => [e.mesh, e.root, e.rig && e.rig.root].forEach(o => o && skip.add(o)));
+        if (G.entMeshes) Object.values(G.entMeshes).forEach(r => skip.add(r.root || r));
+        remoteFx.forEach(f => skip.add(f.mesh));
+        const found = [], first = !G.fxLastTick, inCast = !!base && now <= until;
+        const resumed = !first && tick !== G.fxLastTick;       // vừa có người vào lại: coi mọi thứ đang có là cũ
+        G.fxLastTick = ++tick;
+        const walk = o => {
+            if (!o.visible || skip.has(o) || o.userData.noFx) return;
+            let rec = seen.get(o);
+            if (!rec) seen.set(o, rec = { born: first || resumed ? 0 : now, tick });
+            else if (rec.tick < tick - 1 && !resumed) rec.born = now;      // ẩn rồi hiện lại (hiệu ứng dùng lại)
+            rec.tick = tick;
+            const mat = isShape(o) && (Array.isArray(o.material) ? o.material[0] : o.material);
+            if (mat) {
+                const glow = mat.isMeshBasicMaterial || mat.isPointsMaterial || mat.isLineBasicMaterial || mat.transparent;
+                const recent = glow && now - rec.born < 12000;         // mọi hiệu ứng mới, dù chiêu kích hoạt kiểu nào
+                const cast = inCast && !base.has(o);                   // khi ra chiêu thì lấy cả khối đặc (gai, đá, tay...)
+                const e = o.matrixWorld.elements;
+                if ((recent || cast) && Math.hypot(e[12] - G.p.x, e[14] - G.p.y) < 1200) found.push({ o, mat, born: rec.born });
+            }
+            o.children.forEach(walk);
+        };
+        G.scene.updateMatrixWorld();
+        walk(G.scene);
+        found.sort((a, b) => b.born - a.born);                     // quá nhiều thì ưu tiên cái mới nhất
+        const list = [];
+        for (const { o, mat } of found) {
+            if (list.length >= 250) break;
+            const item = { k: o.uuid, t: o.isPoints ? 2 : o.isLine ? 1 : 0, m: o.matrixWorld.elements.map(v => Math.round(v * 100) / 100),
+                c: mat.color ? mat.color.getHex() : 0xffffff, o: Math.round(mat.opacity * 100) / 100, a: mat.blending === THREE.AdditiveBlending ? 1 : 0 };
+            if (!sent.has(o.uuid)) { item.g = fxGeo(o.geometry); if (!item.g) continue; sent.add(o.uuid); }
+            list.push(item);
+        }
+        if (list.length) G.broadcast({ type: 'fx', id: G.p.id, list });
+    }, 80);
+}
+
+function applyFx(G, from, data) {
+    if (!G.fxAdd || !Array.isArray(data.list) || data.list.length > 250) return;
+    data.list.forEach(i => {
+        const key = from + ':' + i.k;
+        let f = remoteFx.get(key);
+        if (!f) {
+            if (!i.g || remoteFx.size >= 600) return;
+            const [type, args, index] = i.g;
+            let geo;
+            if (type === 'raw') {
+                geo = new THREE.BufferGeometry();
+                geo.setAttribute('position', new THREE.Float32BufferAttribute(args, 3));
+                if (index) geo.setIndex(index);
+            } else if (/^[A-Za-z]+Geometry$/.test(type) && THREE[type] && args.every(v => typeof v !== 'number' || Math.abs(v) < 5000)
+                && args.slice(1).every(v => typeof v !== 'number' || type === 'BoxGeometry' || type === 'PlaneGeometry' || v < 500)) {
+                geo = new THREE[type](...args.map(v => v === null ? undefined : v));
+            } else return;
+            const look = { transparent: true, depthWrite: false, blending: i.a ? THREE.AdditiveBlending : THREE.NormalBlending };
+            const mesh = i.t === 2 ? new THREE.Points(geo, new THREE.PointsMaterial({ ...look, size: 6 }))
+                : i.t === 1 ? new THREE.Line(geo, new THREE.LineBasicMaterial(look))
+                : new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ ...look, side: THREE.DoubleSide }));
+            mesh.matrixAutoUpdate = false;
+            G.fxAdd(mesh);
+            remoteFx.set(key, f = { mesh });
+        }
+        if (!Array.isArray(i.m) || i.m.length !== 16) return;
+        f.at = Date.now();
+        f.mesh.matrix.fromArray(i.m);
+        f.mesh.matrixWorldNeedsUpdate = true;
+        f.mesh.material.color.setHex(i.c);
+        f.mesh.material.opacity = i.o;
+    });
+}
+
+function dropFx(G, key) {
+    const f = remoteFx.get(key);
+    G.scene.remove(f.mesh); f.mesh.geometry.dispose(); f.mesh.material.dispose();
+    remoteFx.delete(key);
+}
+
+// ===== Dọn nhân vật của người đã tắt game =====
+function installGhostCleanup(G) {
+    let last = Date.now();
+    setInterval(() => {
+        const now = Date.now(), seen = G.lastSeen || (G.lastSeen = {});
+        if (now - last > 4000) Object.keys(seen).forEach(id => seen[id] = now);   // máy mình vừa bị treo: tính lại từ đầu
+        last = now;
+        new Set([...Object.keys(G.others), ...Object.keys(G.peerConns)]).forEach(id => {
+            const quiet = now - (seen[id] || (seen[id] = now));
+            if (quiet > 8000 && G.others[id]) {               // im lặng 8 giây: xóa nhân vật
+                if (G.otherMeshes[id]) { G.scene.remove(G.otherMeshes[id].root); delete G.otherMeshes[id]; }
+                delete G.others[id];
+                G.removeRemoteFishingFishVisual(id);
+                if (G.isRoomHost) G.relayToOthers(id, { type: 'relay_left', id });
+                G.updateRoomUI();
+            }
+            if (quiet > 25000) {                               // im quá lâu: ngắt hẳn để trả chỗ / đổi trưởng sever
+                delete seen[id];
+                const conn = G.peerConns[id];
+                if (conn) conn.close();
+            }
+        });
+    }, 1000);
+
+    window.addEventListener('pagehide', () => {                // đóng game: báo cho mọi người ngay
+        if (G.lobby) { G.lobby.destroy(); G.lobby = null; }
+        if (G.peer) G.peer.destroy();
+    });
+}
+
+// ===== Tự ghép sever bằng PeerJS (tối đa 6 người) =====
+// Trưởng sever giữ thêm một "quầy lễ tân" có mã cố định để người mới hỏi đường vào.
+const ROOM_KEY = 'gosv-8642-', ROOM_MAX = 6;
+
+function roomCount(g) {
+    return new Set([...Object.keys(g.peerConns || {}).filter(k => g.peerConns[k].open), ...Object.keys(g.others || {})]).size + 1;
+}
+
+function reserveSlot(g, who) {                           // false nếu sever đã đủ người
+    const pending = g.pending || (g.pending = new Map()), now = Date.now();
+    pending.forEach((t, k) => { if (now - t > 15000 || g.others[k]) pending.delete(k); });
+    if (!pending.has(who) && !g.others[who] && roomCount(g) + pending.size >= ROOM_MAX) return false;
+    pending.set(who, now);
+    return true;
+}
+
+// Người khác nhập mã của mình (hoặc của trưởng sever) để hỏi còn chỗ không
+function answerAsk(g, c) {
+    c.on('open', () => {
+        const host = g.isRoomHost ? g.p.id : g.currentHostId;
+        if (host !== g.p.id) return c.send({ redirect: host });
+        c.send({ full: !reserveSlot(g, String(c.metadata.who)), host, n: g.roomNo });
+    });
+}
+
+// Nhập mã phòng: hỏi còn chỗ trước, được thì rời sever cũ rồi mới vào
+function joinByCode(g, code) {
+    if (g.asking) return;
+    if (!g.peer || !g.peer.open) return g.showMsg('⚠️ Chưa kết nối mạng, thử lại sau.');
+    const who = String(Math.floor(100000 + Math.random() * 900000));   // mã mới sau khi chuyển sever
+    g.asking = true;
+    const ask = (id, hops) => {
+        const c = g.peer.connect('go-' + id, { reliable: true, label: 'ask', metadata: { who } });
+        let done = false;
+        const finish = msg => { if (done) return false; done = true; clearTimeout(timer); c.close(); if (msg) { g.asking = false; g.showMsg(msg); } return true; };
+        const timer = setTimeout(() => finish('⚠️ Không tìm thấy phòng ' + code + '.'), 8000);
+        c.on('error', () => finish('⚠️ Không tìm thấy phòng ' + code + '.'));
+        c.on('data', m => {
+            if (!finish()) return;
+            g.asking = false;
+            if (m.redirect) {
+                if (m.redirect === g.p.id || hops > 2) return g.showMsg('ℹ️ Bạn đang ở chung sever này rồi.');
+                g.asking = true; return ask(m.redirect, hops + 1);
+            }
+            if (m.host === g.currentHostId) return g.showMsg('ℹ️ Bạn đang ở chung sever này rồi.');
+            if (m.full) return g.showMsg('⚠️ Phòng đã đủ ' + ROOM_MAX + ' người.');
+            leaveRoom(g);
+            g.pendingJoin = { host: m.host, n: m.n };
+            g.isRoomHost = g.isHost = false; g.roomTargetId = g.currentHostId = m.host;
+            g.schedulePeerRestart(who, 300);
+        });
+    };
+    ask(code, 0);
+}
+
+// Rời sever cũ cho sạch (đổi mã mới để người cũ không tự nối lại)
+function leaveRoom(g) {
+    if (g.lobby) { g.lobby.destroy(); g.lobby = null; }
+    g.roomNo = 0; g.pending = new Map();
+    g.peerReady = false;
+    Object.values(g.peerConns).forEach(c => { c.__goClosed = true; c.close(); });
+    Object.values(g.peerReconnectTimersById).forEach(clearTimeout);
+    g.peerReconnectTimersById = {}; g.peerReconnectAttemptsById = {};
+    g.peerConns = {}; g.conns = [];
+    if (g.knownPeerIds) g.knownPeerIds.clear();
+    new Set([...Object.keys(g.others), ...Object.keys(g.otherMeshes)]).forEach(id => {
+        if (g.otherMeshes[id]) g.scene.remove(g.otherMeshes[id].root);
+        delete g.otherMeshes[id]; delete g.others[id];
+        g.removeRemoteFishingFishVisual(id);
+    });
+    g.updateRoomUI();
+}
+
+function openLobby(g, n, done) {                        // done(true) nếu giành được quầy của sever n
+    const lobby = new Peer(ROOM_KEY + n);
+    lobby.on('open', () => { if (g.lobby) return lobby.destroy(); g.lobby = lobby; g.roomNo = n; done(true); });
+    lobby.on('error', () => { if (g.lobby !== lobby) { lobby.destroy(); done(false); } });
+    lobby.on('disconnected', () => { if (g.lobby === lobby && !lobby.destroyed) setTimeout(() => { if (!lobby.destroyed) lobby.reconnect(); }, 2000); });
+    lobby.on('connection', c => c.on('open', () => {
+        const full = !reserveSlot(g, c.peer.replace('go-', ''));   // giữ chỗ trong lúc đang vào
+        c.send({ full, host: g.p.id });
+    }));
+}
+
+function autoJoinRoom(g, peer) {
+    if (g.autoPeer === peer) return;                     // chỉ là nối lại mạng, không xếp sever lại
+    g.autoPeer = peer;
+    if (g.lobby) { g.lobby.destroy(); g.lobby = null; }
+    g.roomNo = 0;
+    const alive = () => g.peer === peer && !peer.destroyed;
+    const join = (n, tries) => {
+        if (!alive()) return;
+        if (n > 30) return g.showMsg('⚠️ Tất cả sever đã đầy.');
+        openLobby(g, n, won => {
+            if (won) {
+                g.isRoomHost = g.isHost = true; g.roomTargetId = null; g.currentHostId = g.p.id;
+                g.updateRoomUI();
+                return g.showMsg('🌐 Bạn đã vào Sever ' + n + ' (trưởng sever)');
+            }
+            const c = peer.connect(ROOM_KEY + n, { reliable: true });
+            let answered = false;
+            const retry = () => {
+                if (answered) return;
+                answered = true; clearTimeout(timer); c.close();
+                if (tries >= 3) g.showMsg('⚠️ Chưa vào được Sever ' + n + ', đang thử lại...');
+                setTimeout(() => join(n, tries + 1), 3000);
+            };
+            const timer = setTimeout(retry, 8000);
+            c.on('error', retry);
+            c.on('data', m => {
+                if (answered) return;
+                answered = true; clearTimeout(timer); c.close();
+                if (m.full) return join(n + 1, 0);
+                g.roomNo = n; g.isRoomHost = g.isHost = false; g.roomTargetId = g.currentHostId = m.host;
+                g.connectToPeerId(m.host);
+                g.showMsg('🌐 Bạn đã vào Sever ' + n);
+            });
+        });
+    };
+    if (g.pendingJoin) {                                  // đang chuyển sang phòng theo mã
+        const { host, n } = g.pendingJoin; g.pendingJoin = null;
+        g.roomNo = n; g.connectToPeerId(host);
+        g.showMsg('🌐 Đã vào phòng của bạn bè');
+    } else join(1, 0);
+
+    clearInterval(g.lobbyTimer);                          // trưởng cũ thoát thì trưởng mới mở lại quầy
+    g.lobbyTimer = setInterval(() => {
+        if (!alive() || !g.roomNo || !g.isRoomHost || g.lobby || g.claiming) return;
+        g.claiming = true;
+        openLobby(g, g.roomNo, () => g.claiming = false);
+    }, 5000);
+}
 
 class Game {
     constructor() {
@@ -4798,7 +5089,7 @@ class Game {
         this.knownPeerIds.add(remoteId);
         const existing = this.peerConns[remoteId];
         if (existing && existing !== conn && existing.open) {
-            try { conn.close(); } catch (error) {}
+            conn.on('data', data => this.handleNetworkData(data, conn));
             return;
         }
         this.peerConns[remoteId] = conn;
@@ -4869,6 +5160,7 @@ class Game {
                 delete this.otherMeshes[remoteId];
             }
             this.removeRemoteFishingFishVisual(remoteId);
+            if (this.isRoomHost) this.relayToOthers(remoteId, { type: 'relay_left', id: remoteId });
 
             if (remoteId === this.currentHostId) {
                 const remainingIds = Array.from(new Set([this.p.id, ...Object.keys(this.peerConns)])).filter(Boolean).sort();
@@ -4917,6 +5209,13 @@ class Game {
         roster.forEach(id => {
             const conn = this.peerConns && this.peerConns[id];
             if (!conn || (!conn.open && conn.__goClosed)) this.connectToPeerId(id);
+        });
+    }
+
+    relayToOthers(from, packet) {
+        Object.entries(this.peerConns).forEach(([id, c]) => {
+            if (id === from || !c.open) return;
+            try { c.send(packet); } catch (error) {}
         });
     }
 
@@ -4992,7 +5291,7 @@ class Game {
     initMultiplayer(preferredId = null) {
         const requestedId = /^\d{4,12}$/.test(String(preferredId || ''))
             ? String(preferredId)
-            : Math.floor(1000000000 + Math.random() * 9000000000).toString();
+            : Math.floor(100000 + Math.random() * 900000).toString();
         const peer = new Peer('go-' + requestedId);
         this.peer = peer;
         this.peerReady = false;
@@ -5014,6 +5313,7 @@ class Game {
                 this.showMsg('🔄 Mã phòng mới của bạn: ' + this.p.id + '. Hãy gửi mã này cho bạn bè.');
             }
             this.updateRoomUI();
+            autoJoinRoom(this, peer);
             if (this.roomTargetId && this.roomTargetId !== this.p.id) {
                 this.scheduleRoomReconnect(this.roomTargetId, true);
             }
@@ -5021,6 +5321,7 @@ class Game {
         });
 
         peer.on('connection', conn => {
+            if (conn.label === 'ask') return answerAsk(this, conn);
             this.isHost = true;
             this.registerConnection(conn);
             this.showMsg('🔗 Có người chơi mới tham gia phòng!');
@@ -5329,6 +5630,28 @@ class Game {
     }
 
     handleNetworkData(data, conn) {
+        let from = conn && conn.peer ? conn.peer.replace(/^go-/, '') : '';
+        const fromHost = from === this.currentHostId && !this.isRoomHost;
+        if (data && data.type === 'relay_left') {                       // trưởng sever báo có người rời
+            if (!fromHost || (this.peerConns[data.id] && this.peerConns[data.id].open)) return;
+            if (this.otherMeshes[data.id]) { this.scene.remove(this.otherMeshes[data.id].root); delete this.otherMeshes[data.id]; }
+            delete this.others[data.id];
+            if (this.knownPeerIds) this.knownPeerIds.delete(data.id);
+            this.removeRemoteFishingFishVisual(data.id);
+            return this.updateRoomUI();
+        }
+        if (data && data.type === 'relay') {
+            if (!fromHost || data.from === this.p.id || !data.data) return;
+            from = String(data.from); conn = { peer: 'go-' + from }; data = data.data;
+        } else if (this.isRoomHost && data && (data.type === 'move' || data.type === 'skill_cast' || data.type === 'fx') && data.id === from) {
+            this.relayToOthers(from, { type: 'relay', from, data });
+        }
+        if (from) (this.lastSeen || (this.lastSeen = {}))[from] = Date.now();
+        if (data && data.type === 'fx') { if (from && from !== this.p.id) applyFx(this, from, data); return; }
+        if (data && data.type === 'move' && data.seq) {                 // bỏ bản trùng (nhận cả trực tiếp lẫn chuyển tiếp)
+            const prev = this.others[from];
+            if (prev && prev._networkSeq && Number(data.seq) <= prev._networkSeq) return;
+        }
          
         data = GO_SECURITY_SAVE_V3.guardNetworkPacket(this, data, conn);
         if (!data || !data.type) return;
@@ -5555,19 +5878,14 @@ class Game {
 
     joinFriend() {
         const shortId = document.getElementById('join-id').value.trim();
-        if (!/^\d{4,12}$/.test(shortId) || shortId === this.p.id) {
-            this.showMsg('⚠️ Hãy nhập mã phòng gồm 4–12 chữ số.');
+        if (!/^\d{6}$/.test(shortId) || shortId === this.p.id) {
+            this.showMsg('⚠️ Hãy nhập mã phòng gồm 6 chữ số.');
             return;
         }
-        this.isHost = false;
-        this.isRoomHost = false;
-        this.roomTargetId = shortId;
-        this.currentHostId = shortId;
-        this.connectToPeerId(shortId);
         this.showMsg('⏳ Đang kết nối tới phòng ' + shortId + '...');
         const panel = document.getElementById('mp-panel');
         if (panel) panel.style.display = 'none';
-        this.updateRoomUI();
+        joinByCode(this, shortId);
     }
     broadcast(data) {
         if (!Array.isArray(this.conns) || !this.conns.length) return;
@@ -5637,8 +5955,6 @@ class Game {
         const layerY = data.inFishmanShip ? FISHMAN_SHIP.floorY : (data.isAtSea ? -34 - (Number(data.seaDepth) || 0) : (Number(data.buildingHeight) || 0));
         group.position.set(x, layerY, z);
         group.rotation.y=Number(data.facing)||0;
-        this.scene.add(group);
-        this.createParticles(x,z,color,18,8);
         const label=makeLabelSprite((data.name||'Người chơi')+' · '+(data.skill||'CHIÊU'),false,true);
         label.position.set(x,layerY+92,z); label.scale.set(170,34,1); this.scene.add(label);
         setTimeout(()=>{
@@ -5797,6 +6113,7 @@ class Game {
         this.moveSequence = (this.moveSequence || 0) + 1;
         this.broadcast({
             type: 'move', id: this.p.id, seq: this.moveSequence, sentAt: now,
+            kitsune: window.kitsuneState(this),
             x: this.p.x, y: this.p.y, buildingHeight: this.p.buildingHeight || 0,
             facing: this.p.facing, race: this.p.race,
             isMoving: !!this.p.isMoving, isAtk: !!this.p.isAtk,
@@ -18005,6 +18322,7 @@ let leafColor = '#2ecc71';
     }
 
     dash() { if (this.webMissionLocked) return;
+        if (this.p.ridingFox) { this.rideKitsune(); this.p.ridingFox = false; this.updateDashButton(); return; }   // Q: xuống cáo
          
         if (this.p.isDrivingBoat) {
             this.stopPlayerBoat(true);
@@ -18045,6 +18363,12 @@ let leafColor = '#2ecc71';
         const btn = document.getElementById('btn-dash');
         if (!btn) return;
         const left = Math.max(0, (Number(this.dashCooldownUntil) - Date.now()) / 1000);
+        if (this.p.ridingFox) {
+            btn.title = 'Nhấn Q hoặc nút này để xuống cáo';
+            btn.textContent = 'XUỐNG CÁO Q';
+            btn.style.opacity = '1';
+            return;
+        }
         if (this.p.isDrivingBoat) {
             btn.title = 'Nhấn Q hoặc nút này để rời thuyền';
             btn.textContent = 'RỜI THUYỀN Q';
@@ -30772,6 +31096,8 @@ Game.prototype.updateFishingRodLongC = function(now=Date.now()) {
 })();
 
   const G = new Game();
+  installFxSync(G);
+  installGhostCleanup(G);
 window.G = G;
 G.initLanguageSystem();
 </script>
